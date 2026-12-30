@@ -6,12 +6,10 @@ Needs an Apple TV on tvOS 17 or later. There are no packages to install.
 
 ## Install without Xcode
 
-GitHub builds the app on one of its Macs and gives you an unsigned `.ipa` to sign.
+1. Download `PatronTV-unsigned.ipa` from this repository's Releases page.
+2. Sign it with your own certificate and install it on the Apple TV with the tool you normally use.
 
-1. Create a private GitHub repository and push the contents of this folder to its `main` branch. Include the hidden `.github` folder.
-2. Open the repository's Actions tab and wait for "Build unsigned IPA" to finish.
-3. Open that run and download `PatronTV-unsigned` under Artifacts. Unzip it to get `PatronTV-unsigned.ipa`.
-4. Sign the IPA with your own certificate and install it on the Apple TV with the tool you normally use.
+Every push to `main` rebuilds the app and replaces that download.
 
 ## Install with Xcode 16 or later
 

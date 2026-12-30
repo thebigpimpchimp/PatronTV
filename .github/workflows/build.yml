@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -26,14 +26,26 @@ jobs:
             SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Show what was built
+        run: |
+          app=build/Release-appletvos/PatronTV.app
+          ls "$app"
+          plutil -p "$app/Info.plist"
+          xcrun vtool -show-build "$app/PatronTV"
+
       - name: Package the IPA
         run: |
           mkdir Payload
           cp -R build/Release-appletvos/PatronTV.app Payload/
           zip -qry PatronTV-unsigned.ipa Payload
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PatronTV-unsigned
-          path: PatronTV-unsigned.ipa
-          if-no-files-found: error
+      - name: Publish the download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0 PatronTV-unsigned.ipa \
+            --target "$GITHUB_SHA" \
+            --title "PatronTV 1.0" \
+            --notes "Unsigned tvOS build. Sign it with your own certificate before installing." \
+            || gh release upload v1.0 PatronTV-unsigned.ipa --clobber
+          gh release view v1.0
