@@ -71,20 +71,19 @@ struct LibraryView: View {
             Tab("Home", systemImage: "house", value: .home) {
                 HomeView(feed: latest, api: api)
             }
-            Tab("Search", systemImage: "magnifyingglass", value: .search) {
-                SearchView(api: api)
-            }
             Tab("Creators", systemImage: "person.2", value: .creators) {
                 CreatorsView(api: api)
             }
             Tab("Watch Later", systemImage: "bookmark", value: .watchLater) {
                 WatchLaterView(api: api)
             }
+            Tab("Search", systemImage: "magnifyingglass", value: .search) {
+                SearchView(api: api)
+            }
             Tab("Settings", systemImage: "gearshape", value: .settings) {
                 SettingsView(api: api)
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .background { MenuArrowHider() }
+        .tabViewStyle(.tabBarOnly)
     }
 }

@@ -88,8 +88,7 @@ struct CreatorsView: View {
                 }
             }
             .focusSection()
-            // Clears the menu label, which already says what this page is.
-            .padding(.top, 70)
+            .padding(.top, 40)
             .padding(.bottom, 60)
         }
         .scrollClipDisabled()
@@ -114,11 +113,22 @@ struct CreatorView: View {
     private let api: PatreonAPI
     @Environment(AppModel.self) private var model
     @State private var feed: PostFeed
+    @State private var feedOrder = PostOrder.newest
 
     init(creator: Creator, api: PatreonAPI) {
         self.creator = creator
         self.api = api
-        _feed = State(initialValue: PostFeed(source: .creator(id: creator.id), api: api))
+        _feed = State(initialValue: PostFeed(creator: creator, order: .newest, api: api))
+    }
+
+    private var posts: [Post] { feed.posts.filter(model.library.filter.matches) }
+
+    private var order: Binding<PostOrder> {
+        Binding {
+            model.library.order(forCreator: creator.id)
+        } set: { order in
+            model.library.setOrder(order, forCreator: creator.id)
+        }
     }
 
     var body: some View {
@@ -135,10 +145,7 @@ struct CreatorView: View {
                     NavigationLink(value: CreatorSearch(creator: creator)) {
                         Label("Search", systemImage: "magnifyingglass")
                     }
-                    let isHidden = model.library.isHidden(creatorID: creator.id)
-                    Button(isHidden ? "Show" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
-                        model.library.setHidden(!isHidden, creatorID: creator.id)
-                    }
+                    FilterMenu(order: order, creatorID: creator.id)
                 }
                 .focusSection()
                 if feed.posts.isEmpty, feed.reachedEnd {
@@ -149,17 +156,28 @@ struct CreatorView: View {
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.top, 160)
+                } else if posts.isEmpty, feed.reachedEnd {
+                    NothingMatchesView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 160)
                 } else {
-                    PostGrid(feed: feed, showsCreator: false)
+                    PostGrid(feed: feed, posts: posts, showsCreator: false)
+                        .id(ObjectIdentifier(feed))
                 }
             }
-            .padding(.top, 80)
+            .padding(.top, 40)
             .padding(.bottom, 60)
         }
         .scrollClipDisabled()
         .background { backdrop }
         .navigationDestination(for: CreatorSearch.self) { CreatorSearchView(creator: $0.creator, api: api) }
-        .task { await feed.loadIfNeeded() }
+        .task(id: order.wrappedValue) {
+            if order.wrappedValue != feedOrder {
+                feedOrder = order.wrappedValue
+                feed = PostFeed(creator: creator, order: feedOrder, api: api)
+            }
+            await feed.loadIfNeeded()
+        }
     }
 
     /// The creator's own picture, blurred until only its colours are left.

@@ -21,7 +21,7 @@ struct PostScreen: View {
 private struct PlayerScreen: View {
     private enum Phase {
         case loading
-        case ready(URL)
+        case ready(VideoStream)
         case failed(String)
     }
 
@@ -37,9 +37,9 @@ private struct PlayerScreen: View {
             switch phase {
             case .loading:
                 ProgressView()
-            case .ready(let url):
+            case .ready(let stream):
                 PlayerView(
-                    url: url,
+                    stream: stream,
                     post: post,
                     library: model.library,
                     startAt: model.history.resumePosition(for: post),
@@ -63,16 +63,17 @@ private struct PlayerScreen: View {
     private func load() async {
         guard let api = model.api else { return }
         do {
-            phase = .ready(try await api.streamURL(forPost: post.id))
+            let url = try await api.streamURL(forPost: post.id)
+            phase = .ready(post.media == .audio ? VideoStream(url: url) : await VideoStream.load(url))
         } catch {
             if !Task.isCancelled { phase = .failed(error.localizedDescription) }
         }
     }
 }
 
-/// The standard tvOS player, plus resume and progress tracking.
+/// The standard tvOS player, plus resume, progress tracking and a choice of quality.
 private struct PlayerView: UIViewControllerRepresentable {
-    let url: URL
+    let stream: VideoStream
     let post: Post
     let library: Library
     let startAt: Double?
@@ -97,43 +98,35 @@ private struct PlayerView: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator {
         private var settings: PlayerView?
+        private weak var controller: AVPlayerViewController?
         private var player: AVPlayer?
         private var timeObserver: Any?
         private var subscriptions = Set<AnyCancellable>()
-        private var hasStarted = false
+        private var supplier: PlaylistSupplier?
+        private var badge: QualityBadge?
+
+        /// Where to start once the video is ready. Nil after it has started.
+        private var start: (position: Double?, plays: Bool)?
+        /// The quality on screen right now, as measured from the picture.
+        private var shownHeight: Int?
 
         func start(_ settings: PlayerView, in controller: AVPlayerViewController) {
             self.settings = settings
+            self.controller = controller
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
 
-            // Patreon's video host expects the same Referer that the website sends.
-            let asset = AVURLAsset(url: settings.url, options: [
-                "AVURLAssetHTTPHeaderFieldsKey": ["Referer": "https://www.patreon.com/"],
-            ])
-            let item = AVPlayerItem(asset: asset)
-            item.externalMetadata = [
-                Self.metadata(.commonIdentifierTitle, settings.post.title),
-                Self.metadata(.iTunesMetadataTrackSubTitle, settings.post.creatorName ?? ""),
-            ]
-            item.preferredMaximumResolution = settings.library.quality.maximumSize
-            let player = AVPlayer(playerItem: item)
-            showMenus(in: controller)
+            let player = AVPlayer()
             self.player = player
             controller.player = player
-            if settings.post.media == .audio { showArtwork(for: settings.post, in: controller) }
-
-            item.publisher(for: \.status)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] status in self?.statusChanged(to: status) }
-                .store(in: &subscriptions)
-
-            NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in
-                    self?.reportProgress()
-                    self?.settings?.onFinish()
-                }
-                .store(in: &subscriptions)
+            if settings.post.media == .audio {
+                embed(AudioArtwork(post: settings.post), in: controller)
+            } else {
+                let badge = QualityBadge()
+                self.badge = badge
+                embed(QualityBadgeView(badge: badge), in: controller)
+            }
+            showMenus()
+            load(at: settings.startAt, plays: true)
 
             timeObserver = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 10, preferredTimescale: 1),
@@ -143,27 +136,110 @@ private struct PlayerView: UIViewControllerRepresentable {
             }
         }
 
-        /// Adds quality and Watch Later to the player's own controls.
-        private func showMenus(in controller: AVPlayerViewController) {
-            guard let settings else { return }
-            let library = settings.library, post = settings.post
-            let qualities = VideoQuality.allCases.map { quality in
-                UIAction(title: quality.title, state: library.quality == quality ? .on : .off) { [weak self, weak controller] _ in
-                    library.quality = quality
-                    self?.player?.currentItem?.preferredMaximumResolution = quality.maximumSize
-                    if let controller { self?.showMenus(in: controller) }
+        /// Loads the video at the chosen quality.
+        private func load(at position: Double?, plays: Bool, fixesQuality: Bool = true) {
+            guard let settings, let player else { return }
+            let quality = settings.library.quality
+            let item: AVPlayerItem
+            if fixesQuality, let height = settings.stream.height(for: quality) {
+                let (asset, supplier) = settings.stream.asset(only: height)
+                self.supplier = supplier
+                item = AVPlayerItem(asset: asset)
+            } else {
+                supplier = nil
+                item = AVPlayerItem(asset: settings.stream.asset())
+                if let height = quality.height {
+                    item.preferredMaximumResolution = CGSize(width: height * 16 / 9, height: height)
                 }
             }
+            start = (position, plays)
+            shownHeight = nil
+
+            subscriptions.removeAll()
+            item.publisher(for: \.status)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] status in self?.statusChanged(to: status) }
+                .store(in: &subscriptions)
+            item.publisher(for: \.presentationSize)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] size in self?.pictureChanged(to: size) }
+                .store(in: &subscriptions)
+            NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.reportProgress()
+                    self?.settings?.onFinish()
+                }
+                .store(in: &subscriptions)
+
+            describe(item)
+            player.replaceCurrentItem(with: item)
+        }
+
+        private func choose(_ quality: VideoQuality) {
+            guard let settings, let player, quality != settings.library.quality else { return }
+            settings.library.quality = quality
+            reportProgress()
+            let position = start?.position ?? player.currentTime().seconds
+            badge?.show(quality.height == nil ? "Switching to Automatic" : "Switching to \(quality.title)", until: nil)
+            load(at: position, plays: player.timeControlStatus != .paused || start?.plays == true)
+            showMenus()
+        }
+
+        /// Shows the quality that's really playing, wherever the choice came from.
+        private func pictureChanged(to size: CGSize) {
+            guard settings?.post.media != .audio, size.width > 0, size.height > 0 else { return }
+            let height = VideoQuality.height(of: size), isFirst = shownHeight == nil
+            guard height != shownHeight else { return }
+            shownHeight = height
+            if let item = player?.currentItem { describe(item) }
+            showMenus()
+            // After that, automatic changes only show with the player's controls.
+            if isFirst || badge?.text != nil { badge?.show("\(height)p", until: .now + 6) }
+        }
+
+        /// The text above the progress bar.
+        private func describe(_ item: AVPlayerItem) {
+            guard let post = settings?.post else { return }
+            let details = [post.creatorName, shownHeight.map { "Playing in \($0)p" }].compactMap { $0 }.joined(separator: " · ")
+            item.externalMetadata = [
+                Self.metadata(.commonIdentifierTitle, post.title),
+                Self.metadata(.iTunesMetadataTrackSubTitle, details),
+            ]
+        }
+
+        /// Adds quality and Watch Later to the player's own controls.
+        private func showMenus() {
+            guard let settings, let controller else { return }
+            let library = settings.library, post = settings.post
             let isSaved = library.isSaved(post)
             let save = UIAction(
                 title: isSaved ? "Remove from Watch Later" : "Save to Watch Later",
                 image: UIImage(systemName: isSaved ? "bookmark.fill" : "bookmark")
-            ) { [weak self, weak controller] _ in
+            ) { [weak self] _ in
                 library.toggleSaved(post)
-                if let controller { self?.showMenus(in: controller) }
+                self?.showMenus()
             }
-            let quality = UIMenu(title: "Video Quality", image: UIImage(systemName: "gearshape"), options: .singleSelection, children: qualities)
-            controller.transportBarCustomMenuItems = post.media == .audio ? [save] : [save, quality]
+            controller.transportBarCustomMenuItems = post.media == .audio ? [save] : [save, qualityMenu(settings)]
+        }
+
+        /// Lists only the qualities this video has.
+        private func qualityMenu(_ settings: PlayerView) -> UIMenu {
+            let heights = settings.stream.heights, current = settings.stream.height(for: settings.library.quality)
+            var choices: [UIAction]
+            if heights.count > 1 {
+                let playing = current == nil ? shownHeight.map { " (\($0)p Now)" } ?? "" : ""
+                choices = [UIAction(title: "Automatic" + playing, state: current == nil ? .on : .off) { [weak self] _ in self?.choose(.automatic) }]
+                choices += heights.map { height in
+                    UIAction(title: "\(height)p", state: height == current ? .on : .off) { [weak self] _ in
+                        self?.choose(VideoQuality(height: height))
+                    }
+                }
+            } else {
+                let only = (heights.first ?? shownHeight).map { "Only Comes in \($0)p" } ?? "Only Comes in One Quality"
+                choices = [UIAction(title: only, attributes: .disabled) { _ in }]
+            }
+            return UIMenu(title: "Video Quality", image: UIImage(systemName: "gearshape"), options: .singleSelection, children: choices)
         }
 
         func stop() {
@@ -183,17 +259,22 @@ private struct PlayerView: UIViewControllerRepresentable {
         private func statusChanged(to status: AVPlayerItem.Status) {
             switch status {
             case .readyToPlay:
-                guard !hasStarted else { return }
-                hasStarted = true
-                if let startAt = settings?.startAt {
-                    player?.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
+                guard let start, let player else { return }
+                self.start = nil
+                if let position = start.position {
+                    player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                 }
-                player?.play()
+                if start.plays { player.play() }
             case .failed:
                 #if DEBUG
                 print("Playback failed:", player?.currentItem?.error ?? "unknown")
                 #endif
-                settings?.onFailure()
+                if supplier != nil {
+                    // Better the wrong quality than no video. The label still shows what's really playing.
+                    load(at: start?.position ?? player?.currentTime().seconds, plays: true, fixesQuality: false)
+                } else {
+                    settings?.onFailure()
+                }
             default:
                 break
             }
@@ -209,20 +290,21 @@ private struct PlayerView: UIViewControllerRepresentable {
             return (item.currentTime().seconds, item.duration.seconds)
         }
 
-        private func showArtwork(for post: Post, in controller: AVPlayerViewController) {
+        /// Puts a view between the video and the player's controls.
+        private func embed(_ view: some View, in controller: AVPlayerViewController) {
             guard let overlay = controller.contentOverlayView else { return }
-            let artwork = UIHostingController(rootView: AudioArtwork(post: post))
-            artwork.view.backgroundColor = .clear
-            artwork.view.translatesAutoresizingMaskIntoConstraints = false
-            controller.addChild(artwork)
-            overlay.addSubview(artwork.view)
+            let host = UIHostingController(rootView: view)
+            host.view.backgroundColor = .clear
+            host.view.translatesAutoresizingMaskIntoConstraints = false
+            controller.addChild(host)
+            overlay.addSubview(host.view)
             NSLayoutConstraint.activate([
-                artwork.view.topAnchor.constraint(equalTo: overlay.topAnchor),
-                artwork.view.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
-                artwork.view.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-                artwork.view.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
+                host.view.topAnchor.constraint(equalTo: overlay.topAnchor),
+                host.view.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
+                host.view.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
+                host.view.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
             ])
-            artwork.didMove(toParent: controller)
+            host.didMove(toParent: controller)
         }
 
         private static func metadata(_ identifier: AVMetadataIdentifier, _ value: String) -> AVMetadataItem {
@@ -232,6 +314,48 @@ private struct PlayerView: UIViewControllerRepresentable {
             item.extendedLanguageTag = "und"
             return item
         }
+    }
+}
+
+/// The quality in the corner, shown when a video starts and when the choice changes.
+@MainActor
+@Observable
+private final class QualityBadge {
+    private(set) var text: String?
+    @ObservationIgnored private var hiding: Task<Void, Never>?
+
+    func show(_ text: String, until end: ContinuousClock.Instant?) {
+        self.text = text
+        hiding?.cancel()
+        guard let end else { return }
+        hiding = Task {
+            try? await Task.sleep(until: end)
+            if !Task.isCancelled { self.text = nil }
+        }
+    }
+}
+
+private extension ContinuousClock.Instant {
+    static func + (instant: Self, seconds: Int) -> Self { instant.advanced(by: .seconds(seconds)) }
+}
+
+private struct QualityBadgeView: View {
+    let badge: QualityBadge
+
+    var body: some View {
+        VStack {
+            if let text = badge.text {
+                Text(text)
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 30)
+                    .padding(.vertical, 14)
+                    .glassPanel(cornerRadius: 40)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .animation(.easeInOut(duration: 0.3), value: badge.text)
     }
 }
 

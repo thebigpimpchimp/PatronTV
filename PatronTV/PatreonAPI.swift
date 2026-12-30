@@ -129,12 +129,13 @@ struct PatreonAPI {
         case .latest:
             path = "stream"
             query["filter[is_following]"] = "true"
-        case .creator(let id), .search(let id, _):
+        case .creator(let id, _), .search(let id, _):
             path = "posts"
             query["filter[campaign_id]"] = id
             query["filter[contains_exclusive_posts]"] = "true"
             query["filter[is_draft]"] = "false"
             query["sort"] = "-published_at"
+            if case .creator(_, oldestFirst: true) = source { query["sort"] = "published_at" }
             if case .search(_, let words) = source { query["filter[search_query]"] = words }
         }
 
@@ -396,7 +397,7 @@ struct PatreonAPI {
         var request = URLRequest(url: components.url!)
         request.setValue(cookies.header, forHTTPHeaderField: "Cookie")
         request.setValue("application/vnd.api+json, application/json", forHTTPHeaderField: "Accept")
-        request.setValue("PatronTV/1.2 (tvOS; personal use)", forHTTPHeaderField: "User-Agent")
+        request.setValue("PatronTV/1.3 (tvOS; personal use)", forHTTPHeaderField: "User-Agent")
         if let body {
             request.httpMethod = "POST"
             request.httpBody = try JSONSerialization.data(withJSONObject: body)

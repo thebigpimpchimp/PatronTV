@@ -1,49 +1,35 @@
-import CoreGraphics
 import Foundation
 import Observation
 
-enum VideoQuality: String, CaseIterable, Identifiable {
-    case automatic, p1080, p720, p480
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .automatic: "Automatic"
-        case .p1080: "1080p"
-        case .p720: "720p"
-        case .p480: "480p"
-        }
-    }
-
-    /// The largest picture to stream. Zero means no limit.
-    var maximumSize: CGSize {
-        switch self {
-        case .automatic: .zero
-        case .p1080: CGSize(width: 1920, height: 1080)
-        case .p720: CGSize(width: 1280, height: 720)
-        case .p480: CGSize(width: 854, height: 480)
-        }
-    }
-}
-
-/// The choices someone makes about their library: saved videos, hidden creators and picture quality.
+/// The choices someone makes about their library: saved videos, hidden creators, filters and picture quality.
 @MainActor
 @Observable
 final class Library {
-    private static let savedKey = "watchLater", hiddenKey = "hiddenCreators", qualityKey = "videoQuality"
+    private static let savedKey = "watchLater", hiddenKey = "hiddenCreators", qualityKey = "videoQuality",
+                       filterKey = "postFilter", ordersKey = "creatorOrders"
     /// tvOS limits how much an app can keep, so the oldest saved videos make way after this many.
     private static let limit = 150
 
     private(set) var saved: [Post] = []
     private(set) var hiddenCreatorIDs: Set<String> = []
     var quality: VideoQuality {
-        didSet { UserDefaults.standard.set(quality.rawValue, forKey: Self.qualityKey) }
+        didSet { UserDefaults.standard.set(quality.height ?? 0, forKey: Self.qualityKey) }
     }
+    var filter = PostFilter() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(filter), forKey: Self.filterKey) }
+    }
+    /// The order chosen for each creator, by creator ID.
+    private var orders: [String: String] = [:]
 
     init() {
         let store = UserDefaults.standard
-        quality = store.string(forKey: Self.qualityKey).flatMap(VideoQuality.init) ?? .automatic
+        // Version 1.2 kept this as text, such as "p1080".
+        let height = store.string(forKey: Self.qualityKey).flatMap { Int($0.filter(\.isNumber)) } ?? 0
+        quality = VideoQuality(height: height > 0 ? height : nil)
+        if let data = store.data(forKey: Self.filterKey), let saved = try? JSONDecoder().decode(PostFilter.self, from: data) {
+            filter = saved
+        }
+        orders = store.dictionary(forKey: Self.ordersKey) as? [String: String] ?? [:]
         hiddenCreatorIDs = Set(store.stringArray(forKey: Self.hiddenKey) ?? [])
         if let data = store.data(forKey: Self.savedKey), let posts = try? JSONDecoder().decode([Post].self, from: data) {
             saved = posts
@@ -75,12 +61,23 @@ final class Library {
         UserDefaults.standard.set(Array(hiddenCreatorIDs), forKey: Self.hiddenKey)
     }
 
-    func visible(_ posts: [Post]) -> [Post] { posts.filter { !isHidden(creatorID: $0.creatorID) } }
+    func order(forCreator id: String) -> PostOrder { orders[id].flatMap(PostOrder.init) ?? .newest }
+
+    func setOrder(_ order: PostOrder, forCreator id: String) {
+        orders[id] = order == .newest ? nil : order.rawValue
+        UserDefaults.standard.set(orders, forKey: Self.ordersKey)
+    }
+
+    /// Leaves out hidden creators as well as anything the filter hides.
+    func visible(_ posts: [Post]) -> [Post] { posts.filter { !isHidden(creatorID: $0.creatorID) && filter.matches($0) } }
 
     func clear() {
         saved = []
         hiddenCreatorIDs = []
+        filter = PostFilter()
+        orders = [:]
         storeSaved()
+        UserDefaults.standard.removeObject(forKey: Self.ordersKey)
         UserDefaults.standard.removeObject(forKey: Self.hiddenKey)
     }
 

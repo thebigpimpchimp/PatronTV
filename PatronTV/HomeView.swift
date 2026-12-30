@@ -20,6 +20,8 @@ struct HomeView: View {
                     StatusView(title: "Can’t Load Your Videos", symbol: "wifi.exclamationmark", message: message, actionTitle: "Try Again") {
                         Task { await feed.loadMore() }
                     }
+                } else if feed.reachedEnd, !feed.posts.isEmpty {
+                    NothingMatchesView()
                 } else if feed.reachedEnd {
                     StatusView(
                         title: "Nothing to Play Yet",
@@ -27,7 +29,7 @@ struct HomeView: View {
                         message: "When a creator you support posts a video or audio, it’ll show up here."
                     )
                 } else {
-                    // Everything so far is from hidden creators, so keep looking.
+                    // Everything so far is hidden, so keep looking.
                     ProgressView().task(id: feed.posts.count) { await feed.loadMore() }
                 }
             }
@@ -75,7 +77,12 @@ struct HomeView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 26) {
-                    Text("Latest").font(.headline)
+                    HStack {
+                        Text("Latest").font(.headline)
+                        Spacer()
+                        FilterMenu()
+                    }
+                    .focusSection()
                     PostGrid(feed: feed, posts: Array(posts.dropFirst()))
                 }
             }
@@ -85,7 +92,7 @@ struct HomeView: View {
         .background {
             FeaturedArtwork(url: featured.thumbnailURL, isScrolled: isScrolled)
         }
-        // From further down, Menu goes back to the top. From the top, tvOS opens the side menu.
+        // From further down, Menu goes back to the top. From the top, tvOS moves to the menu bar.
         .onExitCommand(perform: isScrolled ? { isPlayFocused = true } : nil)
         .task {
             // Open with Play selected rather than the menu, but only the first time.

@@ -30,8 +30,10 @@ You stay signed in until you sign out or Patreon ends the session.
 
 - **Search** finds creators anywhere on Patreon and videos from the creators you follow. Each creator's page has its own search too.
 - **Watch Later:** press and hold a video to save it, or use the bookmark button on Home or in the player.
+- **Filter:** hide audio-only posts, and anything shorter or longer than you like.
+- **Sort:** each creator's page can go newest, oldest, longest or shortest first, and remembers your choice.
 - **Hide creators:** press and hold one, or use Settings > Choose Creators. Your memberships don't change.
-- **Video quality:** set a limit in Settings or in the player. It applies to video hosted by Patreon.
+- **Video quality:** choose one in Settings or in the player, which shows the quality that's really playing. It applies to video hosted by Patreon.
 
 Saved videos and hidden creators are kept on the Apple TV, not on your Patreon account.
 

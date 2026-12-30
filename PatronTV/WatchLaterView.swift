@@ -15,7 +15,7 @@ struct WatchLaterView: View {
             } else {
                 ScrollView {
                     PostRows(posts: model.library.saved)
-                        .padding(.top, 70)
+                        .padding(.top, 40)
                         .padding(.bottom, 60)
                 }
                 .scrollClipDisabled()

@@ -17,7 +17,7 @@ struct SettingsView: View {
                         LabeledContent("Video Quality", value: model.library.quality.title)
                     }
                 } footer: {
-                    Text("Automatic uses the best picture your connection can manage. The others set an upper limit.")
+                    Text("Automatic follows your connection and can change while you watch. The others stay fixed, at the nearest quality the video has.")
                 }
                 Section {
                     NavigationLink("Choose Creators") { ChooseCreatorsView(api: api) }
@@ -31,8 +31,8 @@ struct SettingsView: View {
                     Button("Sign Out") { isConfirmingSignOut = true }
                 }
             }
-            .frame(maxWidth: 1100)
-            .padding(.top, 50)
+            .settingsList()
+            .padding(.top, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { Backdrop() }
         }
@@ -46,7 +46,7 @@ struct SettingsView: View {
             Button("Sign Out", role: .destructive) { model.signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This also clears your watch history, Watch Later and hidden creators here. Your other devices stay signed in.")
+            Text("This also clears your watch history, Watch Later, filters and hidden creators here. Your other devices stay signed in.")
         }
     }
 }
@@ -55,8 +55,14 @@ private struct QualityView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
+    /// The player can also set one that isn't usually offered, such as 540p.
+    private var choices: [VideoQuality] {
+        let current = model.library.quality
+        return VideoQuality.choices.contains(current) ? VideoQuality.choices : VideoQuality.choices + [current]
+    }
+
     var body: some View {
-        List(VideoQuality.allCases) { quality in
+        List(choices) { quality in
             Button {
                 model.library.quality = quality
                 dismiss()
@@ -69,8 +75,8 @@ private struct QualityView: View {
             }
             .accessibilityAddTraits(quality == model.library.quality ? .isSelected : [])
         }
-        .frame(maxWidth: 1100)
-        .padding(.top, 50)
+        .settingsList()
+        .padding(.top, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Backdrop() }
     }
@@ -91,18 +97,27 @@ private struct ChooseCreatorsView: View {
                         set: { model.library.setHidden(!$0, creatorID: creator.id) }
                     ))
                 }
-                .frame(maxWidth: 1100)
+                .settingsList()
             } else if let errorMessage {
                 Text(errorMessage)
             } else {
                 ProgressView()
             }
         }
-        .padding(.top, 50)
+        .padding(.top, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Backdrop() }
         .task {
             do { creators = try await api.creators() } catch { errorMessage = error.localizedDescription }
         }
+    }
+}
+
+private extension View {
+    /// A centred column of rows, with room at the sides because the selected row grows.
+    func settingsList() -> some View {
+        contentMargins(.horizontal, 40, for: .scrollContent)
+            .scrollClipDisabled()
+            .frame(maxWidth: 1180)
     }
 }

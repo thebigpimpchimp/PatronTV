@@ -47,7 +47,7 @@ struct PostPage {
 
 enum FeedSource: Hashable {
     case latest
-    case creator(id: String)
+    case creator(id: String, oldestFirst: Bool)
     case search(creatorID: String, words: String)
 }
 

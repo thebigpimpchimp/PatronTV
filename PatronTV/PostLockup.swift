@@ -159,13 +159,17 @@ struct PostRows: View {
 /// A feed's posts, loading more as the end comes into view.
 struct PostGrid: View {
     let feed: PostFeed
-    /// The posts to show, when that isn't all of them.
-    var posts: [Post]?
+    /// The posts to show, once the filters have been applied.
+    let posts: [Post]
     var showsCreator = true
+    /// Filters can hide whole pages, so this keeps loading until there are enough to show.
+    @State private var wanted = 8
+
+    private struct Progress: Equatable { let loaded: Int, wanted: Int }
 
     var body: some View {
         VStack(spacing: 50) {
-            PostRows(posts: posts ?? feed.posts, showsCreator: showsCreator) { Task { await feed.loadMore() } }
+            PostRows(posts: posts, showsCreator: showsCreator) { wanted = posts.count + 8 }
             if let message = feed.errorMessage {
                 Text(message)
                     .foregroundStyle(.secondary)
@@ -173,11 +177,17 @@ struct PostGrid: View {
                 Button("Try Again") { Task { await feed.loadMore() } }
             } else if feed.isLoading {
                 ProgressView()
+                if feed.gathered > 0 {
+                    Text("Sorting \(feed.gathered) posts so far").foregroundStyle(.secondary)
+                }
             } else if !feed.reachedEnd {
                 Button("Show More") { Task { await feed.loadMore() } }
             }
         }
         .frame(maxWidth: .infinity)
         .focusSection()
+        .task(id: Progress(loaded: feed.posts.count, wanted: wanted)) {
+            if posts.count < wanted, feed.errorMessage == nil { await feed.loadMore() }
+        }
     }
 }
