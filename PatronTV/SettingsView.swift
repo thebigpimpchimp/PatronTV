@@ -8,15 +8,14 @@ struct SettingsView: View {
     @State private var isConfirmingClear = false
 
     var body: some View {
-        @Bindable var library = model.library
-
         NavigationStack {
             Form {
                 Section {
-                    Picker("Video Quality", selection: $library.quality) {
-                        ForEach(VideoQuality.allCases) { Text($0.title).tag($0) }
+                    NavigationLink {
+                        QualityView()
+                    } label: {
+                        LabeledContent("Video Quality", value: model.library.quality.title)
                     }
-                    .pickerStyle(.navigationLink)
                 } footer: {
                     Text("Automatic uses the best picture your connection can manage. The others set an upper limit.")
                 }
@@ -49,6 +48,31 @@ struct SettingsView: View {
         } message: {
             Text("This also clears your watch history, Watch Later and hidden creators here. Your other devices stay signed in.")
         }
+    }
+}
+
+private struct QualityView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List(VideoQuality.allCases) { quality in
+            Button {
+                model.library.quality = quality
+                dismiss()
+            } label: {
+                HStack {
+                    Text(quality.title)
+                    Spacer()
+                    if quality == model.library.quality { Image(systemName: "checkmark") }
+                }
+            }
+            .accessibilityAddTraits(quality == model.library.quality ? .isSelected : [])
+        }
+        .frame(maxWidth: 1100)
+        .padding(.top, 50)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Backdrop() }
     }
 }
 

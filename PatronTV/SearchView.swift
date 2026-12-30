@@ -49,6 +49,9 @@ struct SearchView: View {
             .background { Backdrop() }
             .navigationDestination(for: Creator.self) { CreatorView(creator: $0, api: api) }
         }
+        // Keeps the words being typed clear of the menu label.
+        .padding(.top, 60)
+        .background { Backdrop() }
         .task(id: words) { await search() }
         #if DEBUG
         .onAppear { query = ProcessInfo.processInfo.environment["PATRONTV_QUERY"] ?? query }
@@ -120,6 +123,7 @@ struct CreatorSearchView: View {
         }
         .scrollClipDisabled()
         .searchable(text: $query, prompt: "Search \(creator.name)")
+        .toolbar(.hidden, for: .tabBar)
         .background { Backdrop() }
         #if DEBUG
         .onAppear { query = ProcessInfo.processInfo.environment["PATRONTV_QUERY"] ?? query }
