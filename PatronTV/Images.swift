@@ -6,49 +6,53 @@ import SwiftUI
 /// recycles a cell mid-download, so this loads and caches images itself.
 struct RemoteImage: View {
     let url: URL?
+    var maxPixels = 900
     @State private var image: UIImage?
 
     var body: some View {
         Rectangle()
-            .fill(.quaternary)
+            .fill(Color(white: 0.17))
             .overlay {
                 if let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
+                        .transition(.opacity)
                 }
             }
             .clipped()
             .accessibilityHidden(true)
             .task(id: url) {
-                guard let url else { return }
-                image = await ImageStore.image(at: url)
+                guard let url else { return image = nil }
+                let loaded = await ImageStore.image(at: url, maxPixels: maxPixels)
+                withAnimation(.easeOut(duration: 0.2)) { image = loaded }
             }
     }
 }
 
 private enum ImageStore {
-    private static let cache: NSCache<NSURL, UIImage> = {
-        let cache = NSCache<NSURL, UIImage>()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 100
         return cache
     }()
 
-    static func image(at url: URL) async -> UIImage? {
-        if let cached = cache.object(forKey: url as NSURL) { return cached }
+    static func image(at url: URL, maxPixels: Int) async -> UIImage? {
+        let key = "\(maxPixels) \(url.absoluteString)" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
         guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let image = downsample(data) else { return nil }
-        cache.setObject(image, forKey: url as NSURL)
+              let image = downsample(data, maxPixels: maxPixels) else { return nil }
+        cache.setObject(image, forKey: key)
         return image
     }
 
-    /// Creators upload huge images. Decode them at card size to keep memory in check.
-    private static func downsample(_ data: Data) -> UIImage? {
+    /// Creators upload huge images. Decode them at the size they're shown to keep memory in check.
+    private static func downsample(_ data: Data, maxPixels: Int) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 900,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
         ]
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
@@ -66,11 +70,9 @@ struct QRCode: View {
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
-                .padding(24)
-                .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                .accessibilityLabel("QR code for \(url.absoluteString)")
-        } else {
-            Text(url.absoluteString)
+                .padding(22)
+                .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .accessibilityLabel("QR code")
         }
     }
 

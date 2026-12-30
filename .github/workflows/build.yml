@@ -3,6 +3,7 @@ name: Build unsigned IPA
 on:
   push:
     branches: [main]
+    paths-ignore: ["android/**", "**.md", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -43,9 +44,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0 PatronTV-unsigned.ipa \
+          version=$(sed -n 's/.*MARKETING_VERSION = \(.*\);/\1/p' PatronTV.xcodeproj/project.pbxproj | head -1)
+          gh release create "v$version" PatronTV-unsigned.ipa \
             --target "$GITHUB_SHA" \
-            --title "PatronTV 1.0" \
+            --latest \
+            --title "PatronTV $version" \
             --notes "Unsigned tvOS build. Sign it with your own certificate before installing." \
-            || gh release upload v1.0 PatronTV-unsigned.ipa --clobber
-          gh release view v1.0
+            || gh release upload "v$version" PatronTV-unsigned.ipa --clobber

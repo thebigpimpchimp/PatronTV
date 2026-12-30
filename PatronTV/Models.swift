@@ -1,5 +1,10 @@
 import Foundation
 
+struct PatreonAccount {
+    let name: String
+    let cookies: PatreonCookies
+}
+
 struct Creator: Identifiable, Hashable {
     let id: String
     let name: String
@@ -20,11 +25,17 @@ struct Post: Identifiable, Hashable, Codable {
 
     let id: String
     let title: String
+    let creatorID: String?
     let creatorName: String?
     let publishedAt: Date?
     let thumbnailURL: URL?
     let duration: Double?
     let media: Media
+
+    var creator: Creator? {
+        guard let creatorID, let creatorName else { return nil }
+        return Creator(id: creatorID, name: creatorName, avatarURL: nil, isFree: false)
+    }
 
     var webURL: URL { URL(string: "https://www.patreon.com/posts/\(id)")! }
 }
@@ -44,21 +55,18 @@ enum PatreonError: LocalizedError {
     case blocked
     case server(status: Int, detail: String?)
     case unreadable
-    case invalidSessionText
     case nothingPlayable
 
     var errorDescription: String? {
         switch self {
         case .signedOut:
-            "Patreon doesn’t recognise this session. Copy a fresh session_id from a browser where you’re signed in."
+            "You’ve been signed out of Patreon."
         case .blocked:
             "Patreon’s bot protection turned this request away. Wait a few minutes, then try again."
         case .server(let status, let detail):
             "Patreon returned an error (\(status)). \(detail ?? "Try again in a moment.")"
         case .unreadable:
             "Patreon’s reply wasn’t in the format this app expects. The API may have changed."
-        case .invalidSessionText:
-            "That doesn’t look like a session_id. Copy only the cookie’s value."
         case .nothingPlayable:
             "Patreon didn’t return a video or audio stream for this post."
         }

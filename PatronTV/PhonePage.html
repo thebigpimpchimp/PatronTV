@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Sign in on your TV</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101013;color:#f5f5f7;font:17px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:430px;min-height:100vh;min-height:100svh;margin:0 auto;padding:40px 24px 32px;display:flex;flex-direction:column}
+section{display:flex;flex-direction:column;gap:20px;flex:1}
+[hidden]{display:none!important}
+h1{margin:0;font-size:32px;line-height:1.15;font-weight:700;letter-spacing:-.015em;text-wrap:balance}
+p{margin:0;color:#b4b4bb}
+form{display:flex;flex-direction:column;gap:20px}
+label{display:flex;flex-direction:column;gap:8px;font-size:16px;font-weight:500}
+input{height:56px;width:100%;padding:0 16px;border:1px solid #5c5c66;border-radius:14px;background:#1d1d22;color:#f5f5f7;font:500 18px system-ui,-apple-system,Roboto,sans-serif}
+#code{height:68px;font-size:28px;letter-spacing:.2em}
+button,.button{height:56px;width:100%;border:0;border-radius:28px;background:#f5f5f7;color:#101013;font:600 18px system-ui,-apple-system,Roboto,sans-serif;text-decoration:none;display:flex;align-items:center;justify-content:center}
+.button.quiet{background:#2a2a31;color:#f5f5f7}
+button:disabled{opacity:.55}
+:focus-visible{outline:3px solid #8ab8ff;outline-offset:2px}
+.error{color:#ffb0a6}
+.foot{margin-top:auto;padding-top:28px;display:flex;flex-direction:column;gap:14px;font-size:16px}
+</style>
+</head>
+<body>
+<main>
+<section id="signin">
+<h1>Sign in to Patreon on your TV</h1>
+<p>What you type is encrypted before it leaves this phone. Your TV sends it to Patreon and never saves your password.</p>
+<form id="signin-form">
+<label>Email<input id="email" type="email" autocomplete="username" autocapitalize="none" required></label>
+<label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+<p class="error" role="alert" hidden></p>
+<button>Sign in</button>
+</form>
+<div class="foot android" hidden>
+<p>No password, or having trouble? You can use Patreon’s own sign-in page with the PatronTV phone app.</p>
+<a class="button quiet helper">Use the phone app</a>
+</div>
+</section>
+
+<section id="enter-code" hidden>
+<h1>Enter your code</h1>
+<p>Patreon wants a code to check it’s you. It’s in your email, a text message or your authenticator app.</p>
+<form id="code-form">
+<label>Code<input id="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+<p class="error" role="alert" hidden></p>
+<button>Continue</button>
+</form>
+</section>
+
+<section id="approve" hidden>
+<h1>Check your email</h1>
+<p>Patreon doesn’t recognise your TV yet, so it has emailed you. Approve the sign-in from that email, then come back here.</p>
+<p class="error" role="alert" hidden></p>
+<button id="approved" type="button">I’ve approved it</button>
+</section>
+
+<section id="human" hidden>
+<h1>Patreon wants to check you’re human</h1>
+<div class="android" hidden style="display:flex;flex-direction:column;gap:20px">
+<p>Your TV can’t show that check, but the PatronTV phone app can. It opens Patreon’s own sign-in page, then signs in your TV.</p>
+<a class="button helper">Use the phone app</a>
+</div>
+<p class="other">Your TV can’t show that check. It usually goes away if you turn off any VPN on your home network and try again later.</p>
+<button id="retry" type="button" class="button quiet">Try again</button>
+</section>
+
+<section id="done" hidden style="justify-content:center;padding-bottom:80px">
+<h1>You’re signed in</h1>
+<p>Your videos are on the TV now. You can close this page.</p>
+</section>
+
+<section id="expired" hidden style="justify-content:center;padding-bottom:80px">
+<h1>Scan the code again</h1>
+<p>This page has expired. Scan the code that’s on your TV now to carry on.</p>
+</section>
+</main>
+<script>
+'use strict';
+// This page is served over plain HTTP on the home network, where browsers switch off
+// their built-in encryption. So it carries its own ChaCha20-Poly1305 (RFC 8439).
+// The key is in the part of the link after "#", which browsers never send.
+const Seal = (() => {
+  const rotl = (v, n) => (v << n) | (v >>> (32 - n));
+  function chacha20(key, nonce, counter, data) {
+    const k = new DataView(key.buffer, key.byteOffset, 32), n = new DataView(nonce.buffer, nonce.byteOffset, 12);
+    const start = new Int32Array(16);
+    start.set([0x61707865, 0x3320646e, 0x79622d32, 0x6b206574]);
+    for (let i = 0; i < 8; i++) start[4 + i] = k.getInt32(i * 4, true);
+    for (let i = 0; i < 3; i++) start[13 + i] = n.getInt32(i * 4, true);
+    const out = new Uint8Array(data.length), block = new DataView(new ArrayBuffer(64));
+    for (let offset = 0; offset < data.length; offset += 64, counter++) {
+      start[12] = counter;
+      const x = Int32Array.from(start);
+      const quarter = (a, b, c, d) => {
+        x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 16);
+        x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 12);
+        x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 8);
+        x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 7);
+      };
+      for (let round = 0; round < 10; round++) {
+        quarter(0, 4, 8, 12); quarter(1, 5, 9, 13); quarter(2, 6, 10, 14); quarter(3, 7, 11, 15);
+        quarter(0, 5, 10, 15); quarter(1, 6, 11, 12); quarter(2, 7, 8, 13); quarter(3, 4, 9, 14);
+      }
+      for (let i = 0; i < 16; i++) block.setInt32(i * 4, x[i] + start[i], true);
+      for (let i = 0; i < 64 && offset + i < data.length; i++) out[offset + i] = data[offset + i] ^ block.getUint8(i);
+    }
+    return out;
+  }
+  const number = (bytes) => { let v = 0n; for (let i = bytes.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(bytes[i]); return v; };
+  function poly1305(key, message) {
+    const p = (1n << 130n) - 5n;
+    const r = number(key.subarray(0, 16)) & 0x0ffffffc0ffffffc0ffffffc0fffffffn;
+    let a = 0n;
+    for (let i = 0; i < message.length; i += 16) {
+      const part = message.subarray(i, i + 16);
+      a = ((a + number(part) + (1n << BigInt(8 * part.length))) * r) % p;
+    }
+    a = (a + number(key.subarray(16, 32))) & ((1n << 128n) - 1n);
+    return Uint8Array.from({ length: 16 }, (_, i) => Number((a >> BigInt(8 * i)) & 255n));
+  }
+  return function seal(key, nonce, text) {
+    const cipher = chacha20(key, nonce, 1, text);
+    const padded = Math.ceil(cipher.length / 16) * 16;
+    const message = new Uint8Array(padded + 16);
+    message.set(cipher);
+    new DataView(message.buffer).setUint32(padded + 8, cipher.length, true);
+    const tag = poly1305(chacha20(key, nonce, 0, new Uint8Array(32)), message);
+    const box = new Uint8Array(12 + cipher.length + 16);
+    box.set(nonce); box.set(cipher, 12); box.set(tag, 12 + cipher.length);
+    return box;
+  };
+})();
+const fromBase64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const toBase64 = (b) => btoa(String.fromCharCode(...b));
+
+const $ = (id) => document.getElementById(id);
+const secret = new URLSearchParams(location.hash.slice(1)).get('k') || '';
+let key = null;
+try { key = fromBase64(secret); if (key.length !== 32) key = null; } catch { key = null; }
+
+function show(id, error) {
+  for (const s of document.querySelectorAll('section')) s.hidden = s.id !== id;
+  const line = $(id).querySelector('.error');
+  if (line) { line.textContent = error || ''; line.hidden = !error; }
+  const input = $(id).querySelector('input');
+  if (input && id === 'enter-code') { input.value = ''; input.focus(); }
+}
+
+async function send(message) {
+  const buttons = document.querySelectorAll('button');
+  const current = document.querySelector('section:not([hidden])').id;
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const box = Seal(key, nonce, new TextEncoder().encode(JSON.stringify(message)));
+    const response = await fetch('/submit', { method: 'POST', body: toBase64(box) });
+    if (response.status === 403) return show('expired');
+    if (!response.ok) throw new Error();
+    const reply = await response.json();
+    const screens = { done: 'done', code: 'enter-code', approve: 'approve', human: 'human', credentials: 'signin' };
+    show(screens[reply.state] || 'signin', reply.message);
+  } catch {
+    show(current, 'Couldn’t reach your TV. Check that this phone is on the same Wi-Fi and the TV is still showing the sign-in screen.');
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
+const android = /Android/i.test(navigator.userAgent);
+document.querySelectorAll('.android').forEach((e) => { e.hidden = !android; });
+document.querySelectorAll('.other').forEach((e) => { e.hidden = android; });
+document.querySelectorAll('.helper').forEach((a) => {
+  const fallback = encodeURIComponent('https://github.com/thebigpimpchimp/PatronTV/releases/tag/phone-app');
+  a.href = `intent://pair?h=${encodeURIComponent(location.host)}&k=${encodeURIComponent(secret)}#Intent;scheme=patrontv;package=app.patrontv.helper;S.browser_fallback_url=${fallback};end`;
+});
+$('signin-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  send({ kind: 'password', email: $('email').value.trim(), password: $('password').value });
+});
+$('code-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  send({ kind: 'code', code: $('code').value.replace(/\s/g, '') });
+});
+$('approved').addEventListener('click', () => send({ kind: 'retry' }));
+$('retry').addEventListener('click', () => show('signin'));
+if (!key) show('expired');
+</script>
+</body>
+</html>

@@ -19,12 +19,11 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
 
-        Group {
+        ZStack {
             if let api = model.api {
                 LibraryView(api: api)
-                    .id(api.sessionID)
-            } else {
-                SignInView()
+            } else if let flow = model.signIn {
+                SignInView(flow: flow)
             }
         }
         .fullScreenCover(item: $model.openedPost) { post in
@@ -37,7 +36,12 @@ struct RootView: View {
 }
 
 struct LibraryView: View {
+    private enum Section: String {
+        case home, creators, account
+    }
+
     let api: PatreonAPI
+    @State private var section = Section.home
     @State private var latest: PostFeed
 
     init(api: PatreonAPI) {
@@ -45,18 +49,35 @@ struct LibraryView: View {
         _latest = State(initialValue: PostFeed(source: .latest, api: api))
     }
 
-    var body: some View {
-        TabView {
-            FeedView(feed: latest, showsContinueWatching: true)
-                .tabItem { Label("Latest", systemImage: "play.rectangle") }
+    /// Waits for the first posts, so the app opens on them rather than on the menu.
+    private var isReady: Bool {
+        !latest.posts.isEmpty || latest.reachedEnd || latest.errorMessage != nil
+    }
 
-            NavigationStack {
+    var body: some View {
+        ZStack {
+            if isReady {
+                tabs
+            } else {
+                Backdrop()
+                ProgressView()
+            }
+        }
+        .task { await latest.loadIfNeeded() }
+    }
+
+    private var tabs: some View {
+        TabView(selection: $section) {
+            Tab("Home", systemImage: "house", value: .home) {
+                HomeView(feed: latest, api: api)
+            }
+            Tab("Creators", systemImage: "person.2", value: .creators) {
                 CreatorsView(api: api)
             }
-            .tabItem { Label("Creators", systemImage: "person.2") }
-
-            AccountView()
-                .tabItem { Label("Account", systemImage: "gearshape") }
+            Tab("Account", systemImage: "person.crop.circle", value: .account) {
+                AccountView()
+            }
         }
+        .tabViewStyle(.sidebarAdaptable)
     }
 }

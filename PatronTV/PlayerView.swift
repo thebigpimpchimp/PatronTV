@@ -11,9 +11,9 @@ struct PostScreen: View {
         case .video, .audio:
             PlayerScreen(post: post)
         case .youTube(let id):
-            ElsewhereView(post: post, message: "The creator hosts this one on YouTube.", youTubeID: id)
+            ElsewhereView(post: post, message: "\(post.creatorName ?? "The creator") hosts this one on YouTube. It opens in the YouTube app.", youTubeID: id)
         case .external(let provider):
-            ElsewhereView(post: post, message: "The creator hosts this one on \(provider), and Apple TV apps can’t play web embeds.")
+            ElsewhereView(post: post, message: "\(post.creatorName ?? "The creator") hosts this one on \(provider), and that kind of video can’t play inside an Apple TV app.")
         }
     }
 }
@@ -44,20 +44,27 @@ private struct PlayerScreen: View {
                     startAt: model.history.resumePosition(for: post),
                     onProgress: { model.history.record(post, position: $0, duration: $1) },
                     onFinish: { dismiss() },
-                    onFailure: { phase = .failed("This one wouldn’t play. \($0)") }
+                    onFailure: { phase = .failed("Patreon didn’t send a working video for this post. Try again, or watch it on your phone.") }
                 )
                 .ignoresSafeArea()
             case .failed(let message):
-                ElsewhereView(post: post, message: message)
+                ElsewhereView(post: post, message: message) {
+                    phase = .loading
+                    Task { await load() }
+                }
             }
         }
         .task {
-            guard case .loading = phase, let api = model.api else { return }
-            do {
-                phase = .ready(try await api.streamURL(forPost: post.id))
-            } catch {
-                if !Task.isCancelled { phase = .failed(error.localizedDescription) }
-            }
+            if case .loading = phase { await load() }
+        }
+    }
+
+    private func load() async {
+        guard let api = model.api else { return }
+        do {
+            phase = .ready(try await api.streamURL(forPost: post.id))
+        } catch {
+            if !Task.isCancelled { phase = .failed(error.localizedDescription) }
         }
     }
 }
@@ -69,7 +76,7 @@ private struct PlayerView: UIViewControllerRepresentable {
     let startAt: Double?
     let onProgress: (_ position: Double, _ duration: Double) -> Void
     let onFinish: () -> Void
-    let onFailure: (String) -> Void
+    let onFailure: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -156,7 +163,10 @@ private struct PlayerView: UIViewControllerRepresentable {
                 }
                 player?.play()
             case .failed:
-                settings?.onFailure(player?.currentItem?.error?.localizedDescription ?? "")
+                #if DEBUG
+                print("Playback failed:", player?.currentItem?.error ?? "unknown")
+                #endif
+                settings?.onFailure()
             default:
                 break
             }
@@ -203,9 +213,10 @@ private struct AudioArtwork: View {
 
     var body: some View {
         VStack(spacing: 40) {
-            RemoteImage(url: post.thumbnailURL)
+            RemoteImage(url: post.thumbnailURL, maxPixels: 1600)
                 .frame(width: 800, height: 450)
-                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .shadow(color: .black.opacity(0.4), radius: 40, y: 20)
             Text(post.title)
                 .font(.title3)
                 .bold()
@@ -214,6 +225,13 @@ private struct AudioArtwork: View {
                 .frame(maxWidth: 1100)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, 80)
+        .background {
+            RemoteImage(url: post.thumbnailURL, maxPixels: 300)
+                .blur(radius: 90, opaque: true)
+                .overlay { Color.black.opacity(0.55) }
+                .ignoresSafeArea()
+        }
     }
 }
 
@@ -222,6 +240,7 @@ struct ElsewhereView: View {
     let post: Post
     let message: String
     var youTubeID: String?
+    var retry: (() -> Void)?
 
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -229,17 +248,14 @@ struct ElsewhereView: View {
 
     var body: some View {
         HStack(spacing: 120) {
-            VStack(alignment: .leading, spacing: 36) {
+            VStack(alignment: .leading, spacing: 30) {
                 Text(post.title)
                     .font(.title2)
-                    .bold()
+                    .fontWeight(.bold)
                     .lineLimit(3)
-                Text(message)
+                Text(youTubeIsMissing ? "The YouTube app isn’t on this Apple TV. Install it first, or scan the code." : message)
                     .foregroundStyle(.secondary)
-                if youTubeIsMissing {
-                    Text("Install the YouTube app on this Apple TV first, or scan the code.")
-                }
-                HStack(spacing: 30) {
+                HStack(spacing: 28) {
                     if let youTubeID {
                         Button("Open in YouTube") {
                             openURL(URL(string: "youtube://watch/\(youTubeID)")!) { accepted in
@@ -247,19 +263,31 @@ struct ElsewhereView: View {
                             }
                         }
                     }
+                    if let retry {
+                        Button("Try Again", action: retry)
+                    }
                     Button("Close") { dismiss() }
                 }
+                .padding(.top, 12)
             }
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(width: 800, alignment: .leading)
 
-            VStack(spacing: 24) {
-                QRCode(url: post.webURL)
-                    .frame(width: 380, height: 380)
-                Text("Scan to open on your phone")
+            VStack(spacing: 26) {
+                QRCode(url: post.webURL).frame(width: 380, height: 380)
+                Text("Scan to watch on your phone")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .frame(width: 460)
+            .padding(48)
+            .glassPanel()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RemoteImage(url: post.thumbnailURL, maxPixels: 300)
+                .blur(radius: 90, opaque: true)
+                .overlay { Color.black.opacity(0.65) }
+                .ignoresSafeArea()
+        }
     }
 }

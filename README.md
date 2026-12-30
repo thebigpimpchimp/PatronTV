@@ -1,35 +1,30 @@
 # PatronTV
 
-A small tvOS app for watching the Patreon posts your own memberships unlock. Personal use, not affiliated with Patreon.
+A small Apple TV app for watching the Patreon posts your own memberships unlock. Personal use, not affiliated with Patreon.
 
-Needs an Apple TV on tvOS 17 or later. There are no packages to install.
+Needs tvOS 18 or later.
 
-## Install without Xcode
+## Install
 
-1. Download `PatronTV-unsigned.ipa` from this repository's Releases page.
+1. Download `PatronTV-unsigned.ipa` from the [latest release](https://github.com/thebigpimpchimp/PatronTV/releases/latest).
 2. Sign it with your own certificate and install it on the Apple TV with the tool you normally use.
 
-Every push to `main` rebuilds the app and replaces that download.
-
-## Install with Xcode 16 or later
-
-1. Open `PatronTV.xcodeproj`.
-2. Select the PatronTV target, then Signing & Capabilities. Pick your team and change the bundle identifier from `com.example.PatronTV` to one of your own.
-3. On the Apple TV, open Settings > Remotes and Devices > Remote App and Devices. In Xcode, pair it under Window > Devices and Simulators.
-4. Choose the Apple TV as the run destination and press Run.
+Every push to `main` rebuilds the app. To build it yourself, open `PatronTV.xcodeproj` in Xcode 26, pick your team, change the bundle identifier and press Run.
 
 ## Sign in
 
-tvOS has no web view, so the app uses the session from your browser.
+- **On the TV:** type your Patreon email and password. If Patreon asks for a code, there's a step for it.
+- **On your phone:** scan the code on the sign-in screen and type them there instead. It works in any phone's browser, with nothing to install.
+- **With the Android app:** if Patreon asks for a CAPTCHA, or your account has no password, install the [phone app](https://github.com/thebigpimpchimp/PatronTV/releases/tag/phone-app). It opens Patreon's own sign-in page and passes the finished session to the TV. Google doesn't allow its sign-in button inside other apps, so use your email there.
 
-1. On your computer, sign in at patreon.com.
-2. Open developer tools and find the cookies for `www.patreon.com`. That's under Application in Chrome and Edge, and Storage in Safari and Firefox.
-3. Copy the value of `session_id`.
-4. Select the field on the TV and paste from the keyboard prompt on your iPhone. If you copied it on a Mac with the same Apple Account, it's already on your iPhone's clipboard.
+You stay signed in until you sign out or Patreon ends the session.
 
-Treat `session_id` like a password: anyone who has it is signed in as you. The app stores it in the Apple TV's Keychain and sends it only to `www.patreon.com`. Signing out of Patreon in that browser ends the session here too.
+### Where your details go
 
-In the Simulator, set `PATREON_SESSION_ID` as an environment variable in the scheme (Product > Scheme > Edit Scheme > Run > Arguments) and run once. Then remove it, because Xcode saves it in the project folder.
+- Your password goes from the TV to `www.patreon.com` and is never saved.
+- The session Patreon gives back is stored in the Apple TV's Keychain. If your signing tool blocks the Keychain, it's kept in the app's private storage instead.
+- The phone page is served by the TV itself, only while the sign-in screen is showing. What you type is encrypted with a key that's in the QR code and never sent over the network. As the page itself isn't encrypted, someone who controls your router could tamper with it, so use a network you trust.
+- The Android app only sends a session to an address on your home network, and clears everything from its browser afterwards.
 
 ## What plays
 
@@ -37,13 +32,11 @@ In the Simulator, set `PATREON_SESSION_ID` as an environment variable in the sch
 | --- | --- |
 | Video or audio hosted by Patreon | Plays in the app and resumes where you left off |
 | YouTube video | Opens in the YouTube app |
-| Vimeo and other embeds | Shows a QR code to open the post on your phone |
+| Vimeo and other embeds | Shows a QR code to watch on your phone |
 | Text, images, posts your tier doesn't include | Hidden |
 
 ## If something breaks
 
-The app relies on Patreon's private web API, because the official one is for creators and doesn't offer a member's feed. Patreon can change it without notice. Every endpoint and field name is in `PatreonAPI.swift`, and debug builds print each request's status to the Xcode console.
+The app relies on Patreon's private web API, because the official one is for creators and doesn't offer a member's feed. Patreon can change it without notice. Every endpoint and field name is in `PatreonAPI.swift`.
 
-- "Patreon’s bot protection turned this request away": Cloudflare refused the request. The app identifies itself honestly and doesn't try to get past that check.
-- Everything signed out: copy a fresh `session_id`.
-- A creator's videos are missing: set a breakpoint in `parsePost`, inspect that post's `attributes`, then adjust `playableFile` or `embeddedMedia`.
+The app identifies itself honestly and doesn't try to get past Patreon's bot protection. If that turns a request away, it says so.

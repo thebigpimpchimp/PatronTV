@@ -3,14 +3,64 @@ import Foundation
 /// Everything that knows about Patreon's private web API is in this file.
 /// If Patreon changes something, this is the only place to fix.
 struct PatreonAPI {
-    let sessionID: String
+    let cookies: PatreonCookies
+
+    // MARK: - Signing in
+
+    enum SignInOutcome {
+        case signedIn(PatreonAccount)
+        case needsCode(String?)
+        case needsApproval
+        case needsHumanCheck
+        case rejected(String)
+    }
+
+    /// Signs in the way Patreon's own sign-in form does. The cookies come back even when more is needed,
+    /// because Patreon uses them to recognise this Apple TV on the next try.
+    func signIn(email: String, password: String, code: String?) async throws -> (outcome: SignInOutcome, cookies: PatreonCookies) {
+        var attributes = ["email": email, "password": password]
+        if let code { attributes["two_factor_code"] = code }
+        let reply = try await send("login", body: [
+            "data": ["type": "user", "attributes": attributes, "relationships": [String: String]()] as [String: Any],
+        ])
+        let cookies = cookies.updated(from: reply.response)
+
+        if (200..<300).contains(reply.response.statusCode), !cookies.sessionID.isEmpty,
+           let account = try? await PatreonAPI(cookies: cookies).account() {
+            return (.signedIn(account), cookies)
+        }
+        return (Self.signInProblem(status: reply.response.statusCode, body: reply.body), cookies)
+    }
+
+    /// Patreon explains a refused sign-in in words, so this goes by the words.
+    private static func signInProblem(status: Int, body: JSON?) -> SignInOutcome {
+        guard let body else { return .needsHumanCheck }
+        let error = body["errors"].items.first ?? .null
+        let words = ["code_name", "title", "detail"].compactMap { error[$0].string }.joined(separator: " ").lowercased()
+        func mentions(_ terms: String...) -> Bool { terms.contains { words.contains($0) } }
+
+        if mentions("captcha") { return .needsHumanCheck }
+        if mentions("two factor", "two-factor", "twofactor", "2fa", "one-time", "one time", "verification code", "6-digit", "six-digit") {
+            return .needsCode(error["detail"].string)
+        }
+        if mentions("device", "verify your email", "unrecognized", "unrecognised") { return .needsApproval }
+        if let detail = error["detail"].string, !detail.isEmpty { return .rejected(detail) }
+        return .rejected(status == 401 || status == 403
+            ? "Patreon didn’t accept that email and password."
+            : "Patreon couldn’t sign you in (\(status)). Try again in a moment.")
+    }
 
     // MARK: - Account and creators
 
-    func accountName() async throws -> String {
-        let root = try await get("current_user")
+    /// The signed-in account, with any newer session cookie Patreon sent back.
+    func account() async throws -> PatreonAccount {
+        let reply = try await send("current_user")
+        let root = try Self.checked(reply)
         guard root["data"]["id"].string != nil else { throw PatreonError.signedOut }
-        return root["data"]["attributes"]["full_name"].string ?? "Patreon member"
+        return PatreonAccount(
+            name: root["data"]["attributes"]["full_name"].string ?? "Patreon member",
+            cookies: cookies.updated(from: reply.response)
+        )
     }
 
     func creators() async throws -> [Creator] {
@@ -147,6 +197,7 @@ struct PatreonAPI {
         return Post(
             id: id,
             title: attributes["title"].string ?? "Untitled post",
+            creatorID: json["relationships"]["campaign"]["data"]["id"].string,
             creatorName: included["campaign/\(campaignID)"]?["attributes"]["name"].string,
             publishedAt: attributes["published_at"].string.flatMap(parseDate),
             thumbnailURL: thumbnails.compactMap { $0 }.first,
@@ -274,38 +325,64 @@ struct PatreonAPI {
         return URLSession(configuration: configuration)
     }()
 
+    #if DEBUG
+    /// Lets the Simulator run against a stand-in for Patreon.
+    static let base = ProcessInfo.processInfo.environment["PATRONTV_API"].flatMap(URL.init(string:))
+        ?? URL(string: "https://www.patreon.com")!
+    #else
+    static let base = URL(string: "https://www.patreon.com")!
+    #endif
+
+    private struct Reply {
+        let response: HTTPURLResponse
+        let body: JSON?
+    }
+
     private func get(_ path: String, _ query: [String: String] = [:]) async throws -> JSON {
-        var components = URLComponents(string: "https://www.patreon.com/api/\(path)")!
+        try Self.checked(await send(path, query))
+    }
+
+    private func send(_ path: String, _ query: [String: String] = [:], body: [String: Any]? = nil) async throws -> Reply {
+        var components = URLComponents(string: "\(Self.base.absoluteString)/api/\(path)")!
         components.queryItems = [URLQueryItem(name: "json-api-version", value: "1.0")]
             + query.map { URLQueryItem(name: $0.key, value: $0.value) }
         // URLComponents leaves "+" alone, but servers read it as a space. Cursors can contain one.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
 
         var request = URLRequest(url: components.url!)
-        request.setValue("session_id=\(sessionID)", forHTTPHeaderField: "Cookie")
+        request.setValue(cookies.header, forHTTPHeaderField: "Cookie")
         request.setValue("application/vnd.api+json, application/json", forHTTPHeaderField: "Accept")
-        request.setValue("PatronTV/1.0 (tvOS; personal use)", forHTTPHeaderField: "User-Agent")
+        request.setValue("PatronTV/1.1 (tvOS; personal use)", forHTTPHeaderField: "User-Agent")
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/vnd.api+json", forHTTPHeaderField: "Content-Type")
+        }
 
-        let (data, rawResponse) = try await Self.urlSession.data(for: request, delegate: PatreonOnlyRedirects())
-        guard let response = rawResponse as? HTTPURLResponse else { throw PatreonError.unreadable }
-        let body = try? JSONDecoder().decode(JSON.self, from: data)
+        let (data, response) = try await Self.urlSession.data(for: request, delegate: PatreonOnlyRedirects())
+        guard let httpResponse = response as? HTTPURLResponse else { throw PatreonError.unreadable }
 
         #if DEBUG
-        print("GET /api/\(path) → \(response.statusCode), \(data.count) bytes")
+        print("\(request.httpMethod ?? "GET") /api/\(path) → \(httpResponse.statusCode), \(data.count) bytes")
         #endif
+        return Reply(response: httpResponse, body: try? JSONDecoder().decode(JSON.self, from: data))
+    }
 
-        switch response.statusCode {
+    /// The reply's content, or the reason there isn't any.
+    private static func checked(_ reply: Reply) throws -> JSON {
+        let status = reply.response.statusCode
+        switch status {
         case 200..<300:
-            guard let body else { throw PatreonError.unreadable }
+            guard let body = reply.body else { throw PatreonError.unreadable }
             return body
         case 401:
             throw PatreonError.signedOut
         case 403, 429, 503:
             // Patreon's own errors are JSON. An HTML page here comes from its bot protection.
-            guard let body else { throw PatreonError.blocked }
-            throw PatreonError.server(status: response.statusCode, detail: Self.errorDetail(body))
+            guard let body = reply.body else { throw PatreonError.blocked }
+            throw PatreonError.server(status: status, detail: errorDetail(body))
         default:
-            throw PatreonError.server(status: response.statusCode, detail: body.flatMap(Self.errorDetail))
+            throw PatreonError.server(status: status, detail: reply.body.flatMap(errorDetail))
         }
     }
 
@@ -322,6 +399,6 @@ private final class PatreonOnlyRedirects: NSObject, URLSessionTaskDelegate {
         willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
-        request.url?.scheme == "https" && request.url?.host() == "www.patreon.com" ? request : nil
+        request.url?.scheme == PatreonAPI.base.scheme && request.url?.host() == PatreonAPI.base.host() ? request : nil
     }
 }

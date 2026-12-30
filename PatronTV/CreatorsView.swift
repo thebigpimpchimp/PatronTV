@@ -7,35 +7,34 @@ struct CreatorsView: View {
     @State private var errorMessage: String?
 
     private static let columns = Array(
-        repeating: GridItem(.flexible(), spacing: 40, alignment: .top),
-        count: 5
+        repeating: GridItem(.flexible(), spacing: 50, alignment: .top),
+        count: 6
     )
 
     var body: some View {
-        Group {
-            if let creators {
-                if creators.isEmpty {
-                    ContentUnavailableView(
-                        "No memberships found",
-                        systemImage: "person.2.slash",
-                        description: Text("Creators you follow on this Patreon account will show up here.")
+        NavigationStack {
+            Group {
+                if let creators, creators.isEmpty {
+                    StatusView(
+                        title: "No Memberships Found",
+                        symbol: "person.2",
+                        message: "Creators you follow on this Patreon account will show up here."
                     )
-                } else {
+                } else if let creators {
                     grid(creators)
+                } else if let errorMessage {
+                    StatusView(title: "Can’t Load Your Creators", symbol: "wifi.exclamationmark", message: errorMessage, actionTitle: "Try Again") {
+                        Task { await load() }
+                    }
+                } else {
+                    ProgressView()
                 }
-            } else if let errorMessage {
-                VStack(spacing: 30) {
-                    Text(errorMessage)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 1000)
-                    Button("Try again") { Task { await load() } }
-                }
-            } else {
-                ProgressView()
             }
-        }
-        .navigationDestination(for: Creator.self) { creator in
-            CreatorView(creator: creator, api: api)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { Backdrop() }
+            .navigationDestination(for: Creator.self) { creator in
+                CreatorView(creator: creator, api: api)
+            }
         }
         .task {
             if creators == nil { await load() }
@@ -44,29 +43,30 @@ struct CreatorsView: View {
 
     private func grid(_ creators: [Creator]) -> some View {
         ScrollView {
-            LazyVGrid(columns: Self.columns, spacing: 50) {
+            LazyVGrid(columns: Self.columns, spacing: 60) {
                 ForEach(creators) { creator in
                     NavigationLink(value: creator) {
-                        VStack(spacing: 20) {
-                            RemoteImage(url: creator.avatarURL)
-                                .frame(width: 180, height: 180)
-                                .clipShape(Circle())
-                            Text(creator.name)
-                                .font(.caption)
-                                .bold()
-                                .lineLimit(2, reservesSpace: true)
-                                .multilineTextAlignment(.center)
-                            Text(creator.isFree ? "Free member" : "Member")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(24)
-                        .frame(maxWidth: .infinity)
+                        RemoteImage(url: creator.avatarURL, maxPixels: 500)
+                            .aspectRatio(1, contentMode: .fit)
+                            .clipShape(Circle())
+                            .contentShape(Circle())
+                            .hoverEffect(.highlight)
+                        Text(creator.name)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .lineLimit(1)
+                        Text(creator.isFree ? "Free member" : "Member")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.card)
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
                 }
             }
-            .padding(.vertical, 40)
+            .focusSection()
+            // Clears the menu label, which already says what this page is.
+            .padding(.top, 70)
+            .padding(.bottom, 60)
         }
         .scrollClipDisabled()
     }
@@ -95,6 +95,49 @@ struct CreatorView: View {
     }
 
     var body: some View {
-        FeedView(feed: feed, title: creator.name)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 50) {
+                HStack(spacing: 32) {
+                    if let avatar = creator.avatarURL {
+                        RemoteImage(url: avatar, maxPixels: 500)
+                            .frame(width: 130, height: 130)
+                            .clipShape(Circle())
+                    }
+                    Text(creator.name).font(.title2).fontWeight(.bold)
+                }
+                if feed.posts.isEmpty, feed.reachedEnd {
+                    StatusView(
+                        title: "Nothing to Play Yet",
+                        symbol: "play.rectangle",
+                        message: "\(creator.name) hasn’t posted any video or audio that your membership includes."
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 160)
+                } else {
+                    PostGrid(feed: feed, showsCreator: false)
+                }
+            }
+            .padding(.top, 80)
+            .padding(.bottom, 60)
+        }
+        .scrollClipDisabled()
+        .background { backdrop }
+        .task { await feed.loadIfNeeded() }
+    }
+
+    /// The creator's own picture, blurred until only its colours are left.
+    private var backdrop: some View {
+        Backdrop()
+            .overlay {
+                if let picture = creator.avatarURL ?? feed.posts.first?.thumbnailURL {
+                    RemoteImage(url: picture, maxPixels: 300)
+                        .blur(radius: 120, opaque: true)
+                        .opacity(0.4)
+                        .overlay {
+                            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                        }
+                }
+            }
+            .ignoresSafeArea()
     }
 }
