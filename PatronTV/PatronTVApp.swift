@@ -37,7 +37,7 @@ struct RootView: View {
 
 struct LibraryView: View {
     private enum Section: String {
-        case home, creators, account
+        case home, search, creators, watchLater, settings
     }
 
     let api: PatreonAPI
@@ -71,13 +71,20 @@ struct LibraryView: View {
             Tab("Home", systemImage: "house", value: .home) {
                 HomeView(feed: latest, api: api)
             }
+            Tab("Search", systemImage: "magnifyingglass", value: .search) {
+                SearchView(api: api)
+            }
             Tab("Creators", systemImage: "person.2", value: .creators) {
                 CreatorsView(api: api)
             }
-            Tab("Account", systemImage: "person.crop.circle", value: .account) {
-                AccountView()
+            Tab("Watch Later", systemImage: "bookmark", value: .watchLater) {
+                WatchLaterView(api: api)
+            }
+            Tab("Settings", systemImage: "gearshape", value: .settings) {
+                SettingsView(api: api)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .background { MenuArrowHider() }
     }
 }

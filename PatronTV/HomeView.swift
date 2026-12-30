@@ -14,7 +14,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let featured = feed.posts.first {
+                if let featured = posts.first {
                     content(featured)
                 } else if let message = feed.errorMessage {
                     StatusView(title: "Can’t Load Your Videos", symbol: "wifi.exclamationmark", message: message, actionTitle: "Try Again") {
@@ -27,7 +27,8 @@ struct HomeView: View {
                         message: "When a creator you support posts a video or audio, it’ll show up here."
                     )
                 } else {
-                    ProgressView()
+                    // Everything so far is from hidden creators, so keep looking.
+                    ProgressView().task(id: feed.posts.count) { await feed.loadMore() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -43,6 +44,9 @@ struct HomeView: View {
         }
     }
 
+    private var posts: [Post] { model.library.visible(feed.posts) }
+    private var continueWatching: [Post] { model.library.visible(model.history.continueWatching) }
+
     private func content(_ featured: Post) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 60) {
@@ -53,12 +57,12 @@ struct HomeView: View {
                         withAnimation(.easeInOut(duration: 0.4)) { isScrolled = !isVisible }
                     }
 
-                if !model.history.continueWatching.isEmpty {
+                if !continueWatching.isEmpty {
                     VStack(alignment: .leading, spacing: 26) {
                         Text("Continue Watching").font(.headline)
                         ScrollView(.horizontal) {
                             LazyHStack(alignment: .top, spacing: 40) {
-                                ForEach(model.history.continueWatching) { post in
+                                ForEach(continueWatching) { post in
                                     PostLockup(post: post)
                                         .containerRelativeFrame(.horizontal, count: 4, spacing: 40)
                                 }
@@ -72,7 +76,7 @@ struct HomeView: View {
 
                 VStack(alignment: .leading, spacing: 26) {
                     Text("Latest").font(.headline)
-                    PostGrid(feed: feed, skipsFirst: true)
+                    PostGrid(feed: feed, posts: Array(posts.dropFirst()))
                 }
             }
             .padding(.bottom, 60)
@@ -116,6 +120,10 @@ private struct FeaturedPost: View {
                 if let creator = post.creator {
                     NavigationLink("More from \(creator.name)", value: creator)
                 }
+                Button(
+                    model.library.isSaved(post) ? "Saved" : "Watch Later",
+                    systemImage: model.library.isSaved(post) ? "bookmark.fill" : "bookmark"
+                ) { model.library.toggleSaved(post) }
             }
             .padding(.top, 12)
         }

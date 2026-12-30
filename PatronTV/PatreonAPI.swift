@@ -129,12 +129,13 @@ struct PatreonAPI {
         case .latest:
             path = "stream"
             query["filter[is_following]"] = "true"
-        case .creator(let id):
+        case .creator(let id), .search(let id, _):
             path = "posts"
             query["filter[campaign_id]"] = id
             query["filter[contains_exclusive_posts]"] = "true"
             query["filter[is_draft]"] = "false"
             query["sort"] = "-published_at"
+            if case .search(_, let words) = source { query["filter[search_query]"] = words }
         }
 
         let root = try await get(path, query)
@@ -143,6 +144,49 @@ struct PatreonAPI {
             posts: root["data"].items.compactMap { Self.parsePost($0, included: included) },
             nextCursor: Self.nextCursor(root)
         )
+    }
+
+    func post(id: String) async throws -> Post? {
+        let root = try await get("posts/\(id)", Self.postQuery)
+        return root["data"].items.first.flatMap { Self.parsePost($0, included: Self.index(root["included"].items)) }
+    }
+
+    // MARK: - Search
+
+    func searchCreators(for words: String) async throws -> [Creator] {
+        let root = try await get("search", ["q": words, "page[size]": "20"])
+        return root["data"].items.compactMap { item in
+            let attributes = item["attributes"]
+            guard item["type"].string == "campaign-document", let id = item["id"].string,
+                  let name = attributes["name"].string ?? attributes["creator_name"].string else { return nil }
+            return Creator(
+                id: id.hasPrefix("campaign_") ? String(id.dropFirst("campaign_".count)) : id,
+                name: name,
+                avatarURL: attributes["avatar_photo_url"].url ?? attributes["thumb"].url ?? attributes["image_url"].url,
+                isFree: false
+            )
+        }
+    }
+
+    /// Patreon only searches one creator's posts at a time, so this asks about each one and merges the answers.
+    func searchFollowed(for words: String, hiding hidden: Set<String>) async -> [Post] {
+        guard let creators = try? await creators() else { return [] }
+        var waiting = creators.filter { !hidden.contains($0.id) }.prefix(40)[...]
+        return await withTaskGroup(of: [Post].self) { group in
+            func next() {
+                guard let creator = waiting.popFirst() else { return }
+                group.addTask {
+                    (try? await posts(from: .search(creatorID: creator.id, words: words), cursor: nil))?.posts ?? []
+                }
+            }
+            for _ in 0..<5 { next() }
+            var found: [Post] = []
+            for await posts in group {
+                found += posts
+                next()
+            }
+            return found.sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
+        }
     }
 
     /// Stream links are signed and expire, so this asks for a fresh one each time something is played.
@@ -352,7 +396,7 @@ struct PatreonAPI {
         var request = URLRequest(url: components.url!)
         request.setValue(cookies.header, forHTTPHeaderField: "Cookie")
         request.setValue("application/vnd.api+json, application/json", forHTTPHeaderField: "Accept")
-        request.setValue("PatronTV/1.1 (tvOS; personal use)", forHTTPHeaderField: "User-Agent")
+        request.setValue("PatronTV/1.2 (tvOS; personal use)", forHTTPHeaderField: "User-Agent")
         if let body {
             request.httpMethod = "POST"
             request.httpBody = try JSONSerialization.data(withJSONObject: body)

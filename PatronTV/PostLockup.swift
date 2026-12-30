@@ -27,6 +27,17 @@ struct PostLockup: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(accessibilityText)
+        .contextMenu {
+            Button(
+                model.library.isSaved(post) ? "Remove from Watch Later" : "Save to Watch Later",
+                systemImage: model.library.isSaved(post) ? "bookmark.slash" : "bookmark"
+            ) { model.library.toggleSaved(post) }
+            if let creator = post.creator, !model.library.isHidden(creatorID: creator.id) {
+                Button("Hide \(creator.name)", systemImage: "eye.slash") {
+                    model.library.setHidden(true, creatorID: creator.id)
+                }
+            }
+        }
     }
 
     private var artwork: some View {
@@ -36,6 +47,16 @@ struct PostLockup: View {
             .overlay(alignment: .bottom) {
                 if let entry = model.history.entries[post.id] {
                     WatchProgress(entry: entry)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if model.library.isSaved(post) {
+                    Image(systemName: "bookmark.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.6), in: Circle())
+                        .padding(12)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -113,11 +134,11 @@ private struct WatchProgress: View {
     }
 }
 
-/// The posts of a feed in rows of four, loading more as the end comes into view.
-struct PostGrid: View {
-    let feed: PostFeed
-    var skipsFirst = false
+/// Posts in rows of four.
+struct PostRows: View {
+    let posts: [Post]
     var showsCreator = true
+    var onReachEnd: () -> Void = {}
 
     private static let columns = Array(
         repeating: GridItem(.flexible(), spacing: 40, alignment: .top),
@@ -125,17 +146,26 @@ struct PostGrid: View {
     )
 
     var body: some View {
-        VStack(spacing: 50) {
-            LazyVGrid(columns: Self.columns, spacing: 50) {
-                ForEach(skipsFirst ? Array(feed.posts.dropFirst()) : feed.posts) { post in
-                    PostLockup(post: post, showsCreator: showsCreator)
-                        .onAppear {
-                            if post.id == feed.posts.last?.id {
-                                Task { await feed.loadMore() }
-                            }
-                        }
-                }
+        LazyVGrid(columns: Self.columns, spacing: 50) {
+            ForEach(posts) { post in
+                PostLockup(post: post, showsCreator: showsCreator)
+                    .onAppear { if post.id == posts.last?.id { onReachEnd() } }
             }
+        }
+        .focusSection()
+    }
+}
+
+/// A feed's posts, loading more as the end comes into view.
+struct PostGrid: View {
+    let feed: PostFeed
+    /// The posts to show, when that isn't all of them.
+    var posts: [Post]?
+    var showsCreator = true
+
+    var body: some View {
+        VStack(spacing: 50) {
+            PostRows(posts: posts ?? feed.posts, showsCreator: showsCreator) { Task { await feed.loadMore() } }
             if let message = feed.errorMessage {
                 Text(message)
                     .foregroundStyle(.secondary)

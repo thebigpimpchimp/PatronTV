@@ -48,6 +48,7 @@ struct PostPage {
 enum FeedSource: Hashable {
     case latest
     case creator(id: String)
+    case search(creatorID: String, words: String)
 }
 
 enum PatreonError: LocalizedError {

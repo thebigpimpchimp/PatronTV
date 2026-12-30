@@ -1,8 +1,42 @@
 import SwiftUI
 
+struct CreatorLockup: View {
+    let creator: Creator
+    var showsMembership = true
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        NavigationLink(value: creator) {
+            RemoteImage(url: creator.avatarURL, maxPixels: 500)
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(Circle())
+                .contentShape(Circle())
+                .hoverEffect(.highlight)
+            Text(creator.name)
+                .font(.caption)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+            if showsMembership {
+                Text(creator.isFree ? "Free member" : "Member")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.borderless)
+        .buttonBorderShape(.circle)
+        .contextMenu {
+            let isHidden = model.library.isHidden(creatorID: creator.id)
+            Button(isHidden ? "Show Creator" : "Hide Creator", systemImage: isHidden ? "eye" : "eye.slash") {
+                model.library.setHidden(!isHidden, creatorID: creator.id)
+            }
+        }
+    }
+}
+
 struct CreatorsView: View {
     let api: PatreonAPI
 
+    @Environment(AppModel.self) private var model
     @State private var creators: [Creator]?
     @State private var errorMessage: String?
 
@@ -21,7 +55,12 @@ struct CreatorsView: View {
                         message: "Creators you follow on this Patreon account will show up here."
                     )
                 } else if let creators {
-                    grid(creators)
+                    let visible = creators.filter { !model.library.isHidden(creatorID: $0.id) }
+                    if visible.isEmpty {
+                        StatusView(title: "Every Creator Is Hidden", symbol: "eye.slash", message: "Choose who to show in Settings.")
+                    } else {
+                        grid(visible)
+                    }
                 } else if let errorMessage {
                     StatusView(title: "Can’t Load Your Creators", symbol: "wifi.exclamationmark", message: errorMessage, actionTitle: "Try Again") {
                         Task { await load() }
@@ -45,22 +84,7 @@ struct CreatorsView: View {
         ScrollView {
             LazyVGrid(columns: Self.columns, spacing: 60) {
                 ForEach(creators) { creator in
-                    NavigationLink(value: creator) {
-                        RemoteImage(url: creator.avatarURL, maxPixels: 500)
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipShape(Circle())
-                            .contentShape(Circle())
-                            .hoverEffect(.highlight)
-                        Text(creator.name)
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .lineLimit(1)
-                        Text(creator.isFree ? "Free member" : "Member")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .buttonBorderShape(.circle)
+                    CreatorLockup(creator: creator)
                 }
             }
             .focusSection()
@@ -87,10 +111,13 @@ struct CreatorsView: View {
 
 struct CreatorView: View {
     let creator: Creator
+    private let api: PatreonAPI
+    @Environment(AppModel.self) private var model
     @State private var feed: PostFeed
 
     init(creator: Creator, api: PatreonAPI) {
         self.creator = creator
+        self.api = api
         _feed = State(initialValue: PostFeed(source: .creator(id: creator.id), api: api))
     }
 
@@ -104,7 +131,16 @@ struct CreatorView: View {
                             .clipShape(Circle())
                     }
                     Text(creator.name).font(.title2).fontWeight(.bold)
+                    Spacer()
+                    NavigationLink(value: CreatorSearch(creator: creator)) {
+                        Label("Search", systemImage: "magnifyingglass")
+                    }
+                    let isHidden = model.library.isHidden(creatorID: creator.id)
+                    Button(isHidden ? "Show" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") {
+                        model.library.setHidden(!isHidden, creatorID: creator.id)
+                    }
                 }
+                .focusSection()
                 if feed.posts.isEmpty, feed.reachedEnd {
                     StatusView(
                         title: "Nothing to Play Yet",
@@ -122,6 +158,7 @@ struct CreatorView: View {
         }
         .scrollClipDisabled()
         .background { backdrop }
+        .navigationDestination(for: CreatorSearch.self) { CreatorSearchView(creator: $0.creator, api: api) }
         .task { await feed.loadIfNeeded() }
     }
 

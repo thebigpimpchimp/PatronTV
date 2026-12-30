@@ -41,6 +41,7 @@ private struct PlayerScreen: View {
                 PlayerView(
                     url: url,
                     post: post,
+                    library: model.library,
                     startAt: model.history.resumePosition(for: post),
                     onProgress: { model.history.record(post, position: $0, duration: $1) },
                     onFinish: { dismiss() },
@@ -73,6 +74,7 @@ private struct PlayerScreen: View {
 private struct PlayerView: UIViewControllerRepresentable {
     let url: URL
     let post: Post
+    let library: Library
     let startAt: Double?
     let onProgress: (_ position: Double, _ duration: Double) -> Void
     let onFinish: () -> Void
@@ -113,7 +115,9 @@ private struct PlayerView: UIViewControllerRepresentable {
                 Self.metadata(.commonIdentifierTitle, settings.post.title),
                 Self.metadata(.iTunesMetadataTrackSubTitle, settings.post.creatorName ?? ""),
             ]
+            item.preferredMaximumResolution = settings.library.quality.maximumSize
             let player = AVPlayer(playerItem: item)
+            showMenus(in: controller)
             self.player = player
             controller.player = player
             if settings.post.media == .audio { showArtwork(for: settings.post, in: controller) }
@@ -137,6 +141,29 @@ private struct PlayerView: UIViewControllerRepresentable {
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.reportProgress() }
             }
+        }
+
+        /// Adds quality and Watch Later to the player's own controls.
+        private func showMenus(in controller: AVPlayerViewController) {
+            guard let settings else { return }
+            let library = settings.library, post = settings.post
+            let qualities = VideoQuality.allCases.map { quality in
+                UIAction(title: quality.title, state: library.quality == quality ? .on : .off) { [weak self, weak controller] _ in
+                    library.quality = quality
+                    self?.player?.currentItem?.preferredMaximumResolution = quality.maximumSize
+                    if let controller { self?.showMenus(in: controller) }
+                }
+            }
+            let isSaved = library.isSaved(post)
+            let save = UIAction(
+                title: isSaved ? "Remove from Watch Later" : "Save to Watch Later",
+                image: UIImage(systemName: isSaved ? "bookmark.fill" : "bookmark")
+            ) { [weak self, weak controller] _ in
+                library.toggleSaved(post)
+                if let controller { self?.showMenus(in: controller) }
+            }
+            let quality = UIMenu(title: "Video Quality", image: UIImage(systemName: "gearshape"), options: .singleSelection, children: qualities)
+            controller.transportBarCustomMenuItems = post.media == .audio ? [save] : [save, quality]
         }
 
         func stop() {

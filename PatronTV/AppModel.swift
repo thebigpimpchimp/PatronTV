@@ -10,6 +10,7 @@ final class AppModel {
     private(set) var signIn: SignInFlow?
     var openedPost: Post?
     let history = WatchHistory()
+    let library = Library()
 
     init() {
         #if DEBUG
@@ -50,6 +51,7 @@ final class AppModel {
 
     func signOut() {
         history.clear()
+        library.clear()
         endSession(notice: nil)
     }
 
