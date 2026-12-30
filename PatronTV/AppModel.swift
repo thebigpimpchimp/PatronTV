@@ -8,6 +8,8 @@ final class AppModel {
     private(set) var api: PatreonAPI?
     private(set) var accountName: String?
     private(set) var signIn: SignInFlow?
+    /// Set while a creator's search page is showing, so its stack can move clear of the menu label.
+    var isSearchingCreator = false
     var openedPost: Post?
     let history = WatchHistory()
     let library = Library()

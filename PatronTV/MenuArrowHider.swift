@@ -18,7 +18,7 @@ struct MenuArrowHider: UIViewRepresentable {
             link?.invalidate()
             guard window != nil else { return }
             link = CADisplayLink(target: self, selector: #selector(look))
-            link?.preferredFrameRateRange = CAFrameRateRange(minimum: 2, maximum: 10, preferred: 5)
+            link?.preferredFrameRateRange = CAFrameRateRange(minimum: 5, maximum: 15, preferred: 10)
             link?.add(to: .main, forMode: .common)
         }
 

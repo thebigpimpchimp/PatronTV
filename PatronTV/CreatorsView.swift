@@ -75,6 +75,7 @@ struct CreatorsView: View {
                 CreatorView(creator: creator, api: api)
             }
         }
+        .clearsMenuForCreatorSearch(model.isSearchingCreator)
         .task {
             if creators == nil { await load() }
         }

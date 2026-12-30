@@ -26,6 +26,15 @@ You stay signed in until you sign out or Patreon ends the session.
 - The phone page is served by the TV itself, only while the sign-in screen is showing. What you type is encrypted with a key that's in the QR code and never sent over the network. As the page itself isn't encrypted, someone who controls your router could tamper with it, so use a network you trust.
 - The Android app only sends a session to an address on your home network, and clears everything from its browser afterwards.
 
+## Features
+
+- **Search** finds creators anywhere on Patreon and videos from the creators you follow. Each creator's page has its own search too.
+- **Watch Later:** press and hold a video to save it, or use the bookmark button on Home or in the player.
+- **Hide creators:** press and hold one, or use Settings > Choose Creators. Your memberships don't change.
+- **Video quality:** set a limit in Settings or in the player. It applies to video hosted by Patreon.
+
+Saved videos and hidden creators are kept on the Apple TV, not on your Patreon account.
+
 ## What plays
 
 | Post | What happens |

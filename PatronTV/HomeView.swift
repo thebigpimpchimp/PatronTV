@@ -37,6 +37,7 @@ struct HomeView: View {
                 CreatorView(creator: creator, api: api)
             }
         }
+        .clearsMenuForCreatorSearch(model.isSearchingCreator)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, feed.isStale {
                 Task { await feed.refresh() }

@@ -104,6 +104,7 @@ struct CreatorSearch: Hashable { let creator: Creator }
 struct CreatorSearchView: View {
     let creator: Creator
     let api: PatreonAPI
+    @Environment(AppModel.self) private var model
     @State private var query = ""
     @State private var feed: PostFeed?
 
@@ -123,7 +124,8 @@ struct CreatorSearchView: View {
         }
         .scrollClipDisabled()
         .searchable(text: $query, prompt: "Search \(creator.name)")
-        .toolbar(.hidden, for: .tabBar)
+        .onAppear { model.isSearchingCreator = true }
+        .onDisappear { model.isSearchingCreator = false }
         .background { Backdrop() }
         #if DEBUG
         .onAppear { query = ProcessInfo.processInfo.environment["PATRONTV_QUERY"] ?? query }
@@ -137,5 +139,13 @@ struct CreatorSearchView: View {
             feed = next
             await next.loadIfNeeded()
         }
+    }
+}
+
+extension View {
+    /// Moves a page stack down while it shows a creator's search page, whose text would sit under the menu label.
+    func clearsMenuForCreatorSearch(_ isSearching: Bool) -> some View {
+        padding(.top, isSearching ? 60 : 0)
+            .background { Backdrop() }
     }
 }
