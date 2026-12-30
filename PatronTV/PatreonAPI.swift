@@ -171,7 +171,7 @@ struct PatreonAPI {
     /// Patreon only searches one creator's posts at a time, so this asks about each one and merges the answers.
     func searchFollowed(for words: String, hiding hidden: Set<String>) async -> [Post] {
         guard let creators = try? await creators() else { return [] }
-        var waiting = creators.filter { !hidden.contains($0.id) }.prefix(40)[...]
+        var waiting: ArraySlice<Creator> = creators.filter { !hidden.contains($0.id) }.prefix(40)
         return await withTaskGroup(of: [Post].self) { group in
             func next() {
                 guard let creator = waiting.popFirst() else { return }

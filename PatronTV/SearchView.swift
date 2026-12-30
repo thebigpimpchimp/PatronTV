@@ -67,7 +67,11 @@ struct SearchView: View {
         let words = words
         guard words != searchedFor else { return }
         guard words.count >= 2 else {
-            (creators, posts, searchedFor, isSearching, errorMessage) = ([], [], "", false, nil)
+            creators = []
+            posts = []
+            searchedFor = ""
+            isSearching = false
+            errorMessage = nil
             return
         }
         // Wait for a pause in typing.
@@ -80,7 +84,11 @@ struct SearchView: View {
         do { foundCreators = try await api.searchCreators(for: words) } catch { problem = error.localizedDescription }
         let matches = await foundPosts
         guard !Task.isCancelled else { return }
-        (creators, posts, searchedFor, isSearching, errorMessage) = (foundCreators, matches, words, false, problem)
+        creators = foundCreators
+        posts = matches
+        searchedFor = words
+        isSearching = false
+        errorMessage = problem
     }
 }
 
