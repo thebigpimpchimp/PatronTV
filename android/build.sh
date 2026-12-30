@@ -7,7 +7,7 @@ platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | grep -E 'android-[0-9]+(\
 rm -rf build && mkdir -p build/{gen,classes}
 "$tools/aapt2" compile --dir res -o build/res.zip
 "$tools/aapt2" link build/res.zip -I "$platform/android.jar" --manifest AndroidManifest.xml --java build/gen \
-  --min-sdk-version 28 --target-sdk-version 34 --version-code 1 --version-name 1.0 -o build/base.apk
+  --min-sdk-version 28 --target-sdk-version 34 --version-code 2 --version-name 1.1 -o build/base.apk
 javac -nowarn -source 17 -target 17 -classpath "$platform/android.jar" -d build/classes $(find src build/gen -name '*.java')
 "$tools/d8" --release --min-api 28 --lib "$platform/android.jar" --output build $(find build/classes -name '*.class')
 (cd build && zip -q base.apk classes.dex)

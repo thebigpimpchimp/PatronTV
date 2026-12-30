@@ -7,15 +7,17 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Message;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.json.JSONException;
@@ -27,10 +29,12 @@ import org.json.JSONObject;
  */
 public final class MainActivity extends Activity {
     private static final String LOGIN = "https://www.patreon.com/login";
+    private static final String NEW_PASSWORD = "https://www.patreon.com/forgot-password";
     private static final int INK = Color.rgb(245, 245, 247), SOFT = Color.rgb(180, 180, 187);
 
     private TvLink tv;
-    private WebView web;
+    private WebView web, popup;
+    private FrameLayout browser;
     private TextView status;
     private String lastTried = "";
     private boolean isSending;
@@ -62,44 +66,109 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static boolean isGoogleSignIn(Uri url) {
+        return "accounts.google.com".equals(url.getHost());
+    }
+
     // Screens
 
     private void showSignIn() {
         clearBrowser();
         lastTried = "";
         LinearLayout page = column(0);
-        status = text("Sign in below. If the Google button doesn’t work here, use your email instead.", 15, SOFT, false);
+        status = text("Sign in below. Use your email address, even if you normally use Google.", 15, SOFT, false);
         status.setPadding(dp(20), dp(14), dp(20), dp(14));
         page.addView(status);
 
-        web = new WebView(this);
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !"https".equals(request.getUrl().getScheme());
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                offerSession(url);
-            }
-
-            @Override
-            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
-                offerSession(url);
-            }
-        });
-        page.addView(web, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        browser = new FrameLayout(this);
+        web = newWebView();
+        browser.addView(web);
+        page.addView(browser, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(page);
         web.loadUrl(LOGIN);
     }
 
+    private WebView newWebView() {
+        WebView view = new WebView(this);
+        view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setSupportMultipleWindows(true);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true);
+        view.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request.isForMainFrame() && isGoogleSignIn(request.getUrl())) {
+                    explainGoogle();
+                    return true;
+                }
+                return !"https".equals(request.getUrl().getScheme());
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (isGoogleSignIn(Uri.parse(url))) explainGoogle();
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (view == web) offerSession(url);
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                if (view == web) offerSession(url);
+            }
+        });
+        // Apple and Facebook sign-in open a second window and report back to the first.
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView opener, boolean isDialog, boolean isUserGesture, Message result) {
+                if (browser == null || !isUserGesture) return false;
+                closePopup();
+                popup = newWebView();
+                browser.addView(popup);
+                ((WebView.WebViewTransport) result.obj).setWebView(popup);
+                result.sendToTarget();
+                return true;
+            }
+
+            @Override
+            public void onCloseWindow(WebView window) {
+                if (window == popup) closePopup();
+            }
+        });
+        return view;
+    }
+
+    private void closePopup() {
+        if (popup == null) return;
+        WebView old = popup;
+        popup = null;
+        browser.removeView(old);
+        // Not while it's still calling us.
+        old.post(old::destroy);
+    }
+
+    /** Google refuses to sign anyone in from inside another app, so point to the way that works. */
+    private void explainGoogle() {
+        if (web == null) return;
+        web.stopLoading();
+        showMessage("Use your email instead", "Google doesn’t allow its sign-in button inside other apps, but your Gmail address works.\n\n"
+                + "1. Tap “Create a password” and ask Patreon to email your Gmail address.\n"
+                + "2. Come back here and sign in with that address and your new password.",
+                "Create a password", () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(NEW_PASSWORD))),
+                "Sign in with email", this::showSignIn);
+    }
+
     private void showMessage(String title, String message, String action, Runnable run) {
+        showMessage(title, message, action, run, null, null);
+    }
+
+    private void showMessage(String title, String message, String action, Runnable run, String second, Runnable runSecond) {
         web = null;
+        popup = null;
+        browser = null;
         LinearLayout page = column(dp(24));
         page.setGravity(Gravity.CENTER_VERTICAL);
         page.addView(text(title, 30, INK, true));
@@ -107,20 +176,11 @@ public final class MainActivity extends Activity {
         body.setLineSpacing(0, 1.25f);
         body.setPadding(0, dp(16), 0, dp(28));
         page.addView(body);
-        if (action != null) {
-            Button button = new Button(this);
-            button.setText(action);
-            button.setAllCaps(false);
-            button.setTextSize(18);
-            button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            button.setTextColor(Color.rgb(16, 16, 19));
-            button.setStateListAnimator(null);
-            GradientDrawable shape = new GradientDrawable();
-            shape.setColor(INK);
-            shape.setCornerRadius(dp(28));
-            button.setBackground(shape);
-            button.setOnClickListener(v -> run.run());
-            page.addView(button, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(56)));
+        if (action != null) page.addView(button(action, true, run), new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(56)));
+        if (second != null) {
+            LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(56));
+            below.topMargin = dp(14);
+            page.addView(button(second, false, runSecond), below);
         }
         setContentView(page);
     }
@@ -202,7 +262,9 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+        if (popup != null) closePopup();
+        else if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
     }
 
     // Building blocks
@@ -213,6 +275,22 @@ public final class MainActivity extends Activity {
         layout.setPadding(padding, padding, padding, padding);
         layout.setBackgroundColor(Color.rgb(16, 16, 19));
         return layout;
+    }
+
+    private Button button(String title, boolean isMain, Runnable run) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setAllCaps(false);
+        button.setTextSize(18);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setTextColor(isMain ? Color.rgb(16, 16, 19) : INK);
+        button.setStateListAnimator(null);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(isMain ? INK : Color.rgb(42, 42, 49));
+        shape.setCornerRadius(dp(28));
+        button.setBackground(shape);
+        button.setOnClickListener(v -> run.run());
+        return button;
     }
 
     private TextView text(String value, int size, int color, boolean isTitle) {
