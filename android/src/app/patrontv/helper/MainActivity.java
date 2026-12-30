@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.ViewGroup.LayoutParams;
 import android.webkit.CookieManager;
@@ -107,7 +108,20 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-                if (isGoogleSignIn(Uri.parse(url))) explainGoogle();
+                Uri page = Uri.parse(url);
+                // Only the address without its details, to help track down a page that won't load.
+                Log.i("PatronTV", "Opening " + page.getHost() + page.getPath());
+                if (isGoogleSignIn(page)) explainGoogle();
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse reply) {
+                if (request.isForMainFrame()) Log.i("PatronTV", "Page answered " + reply.getStatusCode());
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (request.isForMainFrame()) Log.i("PatronTV", "Page failed: " + error.getDescription());
             }
 
             @Override
