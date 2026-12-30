@@ -50,6 +50,9 @@ struct SearchView: View {
             .navigationDestination(for: Creator.self) { CreatorView(creator: $0, api: api) }
         }
         .task(id: words) { await search() }
+        #if DEBUG
+        .onAppear { query = ProcessInfo.processInfo.environment["PATRONTV_QUERY"] ?? query }
+        #endif
     }
 
     @ViewBuilder
@@ -118,6 +121,9 @@ struct CreatorSearchView: View {
         .scrollClipDisabled()
         .searchable(text: $query, prompt: "Search \(creator.name)")
         .background { Backdrop() }
+        #if DEBUG
+        .onAppear { query = ProcessInfo.processInfo.environment["PATRONTV_QUERY"] ?? query }
+        #endif
         .task(id: query) {
             let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard words.count >= 2 else { return feed = nil }

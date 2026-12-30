@@ -9,6 +9,9 @@ struct MenuArrowHider: UIViewRepresentable {
 
     final class Finder: UIView {
         private var link: CADisplayLink?
+        #if DEBUG
+        private let started = CACurrentMediaTime()
+        #endif
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -22,17 +25,25 @@ struct MenuArrowHider: UIViewRepresentable {
         @objc private func look() {
             guard let window else { return }
             #if DEBUG
-            if let path = ProcessInfo.processInfo.environment["PATRONTV_TREE_FILE"], CACurrentMediaTime().truncatingRemainder(dividingBy: 3) < 0.3 {
-                let tree = window.perform(NSSelectorFromString("recursiveDescription"))?.takeUnretainedValue() as? String
-                try? tree?.write(toFile: path, atomically: true, encoding: .utf8)
+            if let path = ProcessInfo.processInfo.environment["PATRONTV_TREE_FILE"], !FileManager.default.fileExists(atPath: path), CACurrentMediaTime() - started > 5 {
+                var lines: [String] = []
+                func note(_ view: UIView, _ depth: Int) {
+                    let frame = view.convert(view.bounds, to: nil)
+                    if frame.width < 420, frame.minX < 200, frame.minY < 200, frame.maxY > 60, frame.width > 0 {
+                        lines.append("NODE \(depth) \(type(of: view)) \(frame.integral) layer=\(type(of: view.layer)) subs=\(view.layer.sublayers?.count ?? 0) image=\(String(describing: (view as? UIImageView)?.image))")
+                    }
+                    view.subviews.forEach { note($0, depth + 1) }
+                }
+                note(window, 0)
+                try? lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
             }
             #endif
             hideArrow(in: window, depth: 0)
         }
 
         private func hideArrow(in view: UIView, depth: Int) {
-            // The menu is near the top of the view tree, so there's no need to search the videos.
-            guard depth < 14, !(view is UIScrollView) else { return }
+            // The menu never scrolls, so there's no need to search the videos.
+            guard depth < 40, !(view is UIScrollView) else { return }
             if let image = (view as? UIImageView)?.image, String(describing: image).contains("chevron") {
                 view.alpha = 0
             }
