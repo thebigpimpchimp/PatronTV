@@ -11,10 +11,8 @@ struct HomeView: View {
     @State private var hasOpened = false
     @FocusState private var isPlayFocused: Bool
 
-    @State private var path = NavigationPath()
-
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             Group {
                 if let featured = posts.first {
                     content(featured)
@@ -39,7 +37,6 @@ struct HomeView: View {
                 CreatorView(creator: creator, api: api)
             }
         }
-        .clearsMenu(for: path)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, feed.isStale {
                 Task { await feed.refresh() }

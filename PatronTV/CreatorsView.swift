@@ -45,10 +45,8 @@ struct CreatorsView: View {
         count: 6
     )
 
-    @State private var path = NavigationPath()
-
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             Group {
                 if let creators, creators.isEmpty {
                     StatusView(
@@ -77,7 +75,6 @@ struct CreatorsView: View {
                 CreatorView(creator: creator, api: api)
             }
         }
-        .clearsMenu(for: path)
         .task {
             if creators == nil { await load() }
         }

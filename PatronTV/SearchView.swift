@@ -107,9 +107,14 @@ struct CreatorSearchView: View {
     @State private var query = ""
     @State private var feed: PostFeed?
 
+    // Not .searchable: on a page like this one, its text would sit under the menu label.
     var body: some View {
         ScrollView {
-            VStack {
+            VStack(alignment: .leading, spacing: 50) {
+                TextField("Search \(creator.name)", text: $query)
+                    .submitLabel(.search)
+                    .frame(maxWidth: 1000)
+                    .focusSection()
                 if let feed {
                     if feed.posts.isEmpty, feed.reachedEnd {
                         Text("No videos found.").foregroundStyle(.secondary)
@@ -118,15 +123,12 @@ struct CreatorSearchView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 80)
+            .padding(.bottom, 60)
         }
         .scrollClipDisabled()
-        .searchable(text: $query, prompt: "Search \(creator.name)")
         .background { Backdrop() }
-        #if DEBUG
-        .onAppear { query = ProcessInfo.processInfo.environment["PATRONTV_QUERY"] ?? query }
-        #endif
         .task(id: query) {
             let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard words.count >= 2 else { return feed = nil }
@@ -136,14 +138,5 @@ struct CreatorSearchView: View {
             feed = next
             await next.loadIfNeeded()
         }
-    }
-}
-
-extension View {
-    /// Moves a page stack down while it shows a creator's search page (the only page two levels in),
-    /// whose text would otherwise sit under the menu label.
-    func clearsMenu(for path: NavigationPath) -> some View {
-        padding(.top, path.count > 1 ? 60 : 0)
-            .background { Backdrop() }
     }
 }
