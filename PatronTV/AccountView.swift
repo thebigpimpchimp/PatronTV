@@ -23,7 +23,7 @@ struct AccountView: View {
                     Text("Clear Watch History").frame(width: 520)
                 }
                 .disabled(model.history.entries.isEmpty)
-                Button(role: .destructive) { isConfirmingSignOut = true } label: {
+                Button { isConfirmingSignOut = true } label: {
                     Text("Sign Out").frame(width: 520)
                 }
             }
