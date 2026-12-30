@@ -19,11 +19,14 @@ struct PostLockup: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(subtitle)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                if showsCreator, let creator = post.creatorName { Text(creator) }
+                Text(dateAndLength)
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(accessibilityText)
@@ -83,9 +86,8 @@ struct PostLockup: View {
         }
     }
 
-    private var subtitle: String {
-        let date = post.publishedAt?.formatted(.dateTime.day().month().year())
-        return [showsCreator ? post.creatorName : date, post.duration?.lengthText]
+    private var dateAndLength: String {
+        [post.publishedAt?.formatted(.dateTime.day().month().year()), post.duration?.lengthText]
             .compactMap { $0 }
             .joined(separator: ", ")
     }
@@ -97,7 +99,7 @@ struct PostLockup: View {
         case .youTube: "Opens in YouTube"
         case .external: "Watch on your phone"
         }
-        return [post.title, subtitle, kind].compactMap { $0 }.joined(separator: ", ")
+        return [post.title, showsCreator ? post.creatorName : nil, dateAndLength, kind].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
