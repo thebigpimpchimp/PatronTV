@@ -8,6 +8,7 @@
 
 /* Begin PBXFileReference section */
 		7A10000000000000000000A1 /* PatronTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PatronTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A20000000000000000000A1 /* PatronTVUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PatronTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -16,10 +17,22 @@
 			path = PatronTV;
 			sourceTree = "<group>";
 		};
+		7A20000000000000000000B1 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		7A10000000000000000000C2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A20000000000000000000C2 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -33,6 +46,7 @@
 			isa = PBXGroup;
 			children = (
 				7A10000000000000000000B1 /* PatronTV */,
+				7A20000000000000000000B1 /* UITests */,
 				7A10000000000000000000D2 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,6 +55,7 @@
 			isa = PBXGroup;
 			children = (
 				7A10000000000000000000A1 /* PatronTV.app */,
+				7A20000000000000000000A1 /* PatronTVUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -70,7 +85,48 @@
 			productReference = 7A10000000000000000000A1 /* PatronTV.app */;
 			productType = "com.apple.product-type.application";
 		};
+		7A20000000000000000000E1 /* PatronTVUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A20000000000000000000F2;
+			buildPhases = (
+				7A20000000000000000000C1,
+				7A20000000000000000000C2,
+				7A20000000000000000000C3,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7A20000000000000000000D1,
+			);
+			fileSystemSynchronizedGroups = (
+				7A20000000000000000000B1,
+			);
+			name = PatronTVUITests;
+			packageProductDependencies = (
+			);
+			productName = PatronTVUITests;
+			productReference = 7A20000000000000000000A1;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
+
+/* Begin PBXContainerItemProxy section */
+		7A20000000000000000000D2 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7A10000000000000000000E0;
+			proxyType = 1;
+			remoteGlobalIDString = 7A10000000000000000000E1;
+			remoteInfo = PatronTV;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		7A20000000000000000000D1 = {
+			isa = PBXTargetDependency;
+			target = 7A10000000000000000000E1;
+			targetProxy = 7A20000000000000000000D2;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXProject section */
 		7A10000000000000000000E0 /* Project object */ = {
@@ -82,6 +138,10 @@
 				TargetAttributes = {
 					7A10000000000000000000E1 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					7A20000000000000000000E1 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 7A10000000000000000000E1;
 					};
 				};
 			};
@@ -100,6 +160,7 @@
 			projectRoot = "";
 			targets = (
 				7A10000000000000000000E1 /* PatronTV */,
+				7A20000000000000000000E1,
 			);
 		};
 /* End PBXProject section */
@@ -112,10 +173,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A20000000000000000000C3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		7A10000000000000000000C1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A20000000000000000000C1 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -215,6 +290,32 @@
 			};
 			name = Release;
 		};
+		7A2000000000000000000103 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.PatronTVUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = PatronTV;
+			};
+			name = Debug;
+		};
+		7A2000000000000000000104 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.PatronTVUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = PatronTV;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -232,6 +333,15 @@
 			buildConfigurations = (
 				7A1000000000000000000103 /* Debug */,
 				7A1000000000000000000104 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A20000000000000000000F2 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A2000000000000000000103,
+				7A2000000000000000000104,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
