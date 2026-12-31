@@ -140,7 +140,6 @@ private struct WatchProgress: View {
 struct PostRows: View {
     let posts: [Post]
     var showsCreator = true
-    var onReachEnd: () -> Void = {}
 
     private static let columns = Array(
         repeating: GridItem(.flexible(), spacing: 40, alignment: .top),
@@ -151,45 +150,48 @@ struct PostRows: View {
         LazyVGrid(columns: Self.columns, spacing: 50) {
             ForEach(posts) { post in
                 PostLockup(post: post, showsCreator: showsCreator)
-                    .onAppear { if post.id == posts.last?.id { onReachEnd() } }
             }
         }
         .focusSection()
     }
 }
 
-/// A feed's posts, loading more as the end comes into view.
+/// A feed's posts. More load by themselves, before the end comes into view, until there are none left.
 struct PostGrid: View {
     let feed: PostFeed
     /// The posts to show, once the filters have been applied.
     let posts: [Post]
     var showsCreator = true
-    /// Filters can hide whole pages, so this keeps loading until there are enough to show.
-    @State private var wanted = 8
+    @State private var isNearEnd = false
 
-    private struct Progress: Equatable { let loaded: Int, wanted: Int }
+    private struct Need: Equatable { let isNearEnd: Bool, hasFailed: Bool }
 
     var body: some View {
         VStack(spacing: 50) {
-            PostRows(posts: posts, showsCreator: showsCreator) { wanted = posts.count + 8 }
+            PostRows(posts: posts, showsCreator: showsCreator)
             if let message = feed.errorMessage {
                 Text(message)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("Try Again") { Task { await feed.loadMore() } }
-            } else if feed.isLoading {
+            } else if !feed.reachedEnd {
                 ProgressView()
                 if feed.gathered > 0 {
                     Text("Sorting \(feed.gathered) posts so far").foregroundStyle(.secondary)
                 }
-            } else if !feed.reachedEnd {
-                Button("Show More") { Task { await feed.loadMore() } }
             }
         }
         .frame(maxWidth: .infinity)
         .focusSection()
-        .task(id: Progress(loaded: feed.posts.count, wanted: wanted)) {
-            if posts.count < wanted, feed.errorMessage == nil { await feed.loadMore() }
+        // The screen is 1080 high, so this is about one screen ahead.
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 2200 } action: { isNearEnd = $0 }
+        .task(id: Need(isNearEnd: isNearEnd, hasFailed: feed.errorMessage != nil)) {
+            // Some pages add nothing to show, because of filters or posts without video. Keep going past them.
+            while isNearEnd, !feed.reachedEnd, feed.errorMessage == nil, !Task.isCancelled {
+                await feed.loadMore()
+                // Gives the new rows time to push the end away.
+                try? await Task.sleep(for: .milliseconds(300))
+            }
         }
     }
 }
