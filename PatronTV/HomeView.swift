@@ -30,7 +30,12 @@ struct HomeView: View {
                     )
                 } else {
                     // Everything so far is hidden, so keep looking.
-                    ProgressView().task(id: feed.posts.count) { await feed.loadMore() }
+                    ProgressView().task {
+                        while !feed.reachedEnd, feed.errorMessage == nil, !Task.isCancelled {
+                            await feed.loadMore()
+                            try? await Task.sleep(for: .milliseconds(300))
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
